@@ -53,6 +53,55 @@ describe('demo accounts', () => {
     assert.deepEqual((await authed(body.token).get('/api/materials')).body.materials, []);
   });
 
+  for (const edition of ['university', 'college']) {
+    test(`${edition} demo has classmates, a poll and a project to try group features`, async () => {
+      const { body } = await request(app).post('/api/auth/demo').send({ edition });
+      const api = authed(body.token);
+
+      const { members } = (await api.get('/api/groups/me')).body;
+      assert.equal(members.length, 4);
+      assert.ok(members.every((m) => m.skills.length > 0));
+      const classmates = await db('users').where({ group_id: body.group.id }).whereNot({ id: body.user.id });
+      assert.equal(classmates.length, 3);
+      for (const mate of classmates) {
+        assert.ok(mate.is_demo);
+        assert.equal(mate.password_hash, null);
+        assert.equal(mate.email, null);
+        assert.equal(mate.edition, edition);
+        // eslint-disable-next-line no-await-in-loop
+        assert.ok((await db('lessons').where({ user_id: mate.id })).length > 0);
+      }
+
+      const { polls } = (await api.get('/api/polls')).body;
+      assert.equal(polls.length, 1);
+      assert.ok(polls[0].voters_count >= 2);
+      assert.equal(polls[0].results_visible, false); // the visitor has not voted yet
+
+      const { changes } = (await api.post('/api/sync').send({ last_synced_at: 0, changes: {} })).body;
+      assert.equal(changes.projects.length, 1);
+      assert.ok(JSON.parse(changes.projects[0].member_ids_json).includes(body.user.id));
+      assert.ok(changes.project_cards.length >= 4);
+      assert.ok(changes.project_cards.some((c) => c.status === 'done' && c.completed_at != null));
+
+      const free = await api.post('/api/groups/free-time').send({ from: '2026-11-30', to: '2026-12-06' });
+      assert.equal(free.status, 200);
+      assert.ok(free.body.slots.length > 0);
+      // The college visitor gets the timetable on the device (Excel import) and syncs it later.
+      assert.ok(free.body.without_schedule.every((m) => m.id === body.user.id));
+      assert.equal((await api.post('/api/groups/teams/suggest').send({ team_size: 2 })).status, 200);
+    });
+  }
+
+  test('reset also removes the demo poll and project', async () => {
+    const { body } = await request(app).post('/api/auth/demo');
+    const api = authed(body.token);
+    await api.post('/api/auth/demo/reset');
+    assert.deepEqual((await api.get('/api/polls')).body.polls, []);
+    const { changes } = (await api.post('/api/sync').send({ last_synced_at: 0, changes: {} })).body;
+    assert.deepEqual(changes.projects, []);
+    assert.deepEqual(changes.project_cards, []);
+  });
+
   test('regular accounts cannot be reset', async () => {
     const user = await registerUser('Real');
     const res = await authed(user.token).post('/api/auth/demo/reset');

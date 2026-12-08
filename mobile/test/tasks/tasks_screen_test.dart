@@ -185,6 +185,113 @@ void main() {
     await _dispose(tester, db);
   });
 
+  testWidgets('opening the search puts the cursor into the field', (tester) async {
+    final db = await _pump(tester);
+
+    await tester.tap(find.byKey(const ValueKey('tasks-search-toggle')));
+    await tester.pump();
+    await tester.pump();
+
+    final field = tester.widget<TextField>(find.byKey(const ValueKey('tasks-search-field')));
+    expect(field.focusNode!.hasFocus, isTrue);
+    await _dispose(tester, db);
+  });
+
+  testWidgets('an LMS deadline without a link still answers a tap', (tester) async {
+    final db = await _pump(
+      tester,
+      seed: (db) => _insertLmsDeadline(db, id: 'e1', title: 'Quiz 2', due: DateTime.now().add(const Duration(days: 2))),
+    );
+
+    await tester.tap(find.text('Quiz 2'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Это дедлайн из LMS'), findsOneWidget);
+    expect(find.text('Algorithms'), findsWidgets);
+    await tester.tap(find.byIcon(Icons.close));
+    await tester.pumpAndSettle();
+    await _dispose(tester, db);
+  });
+
+  testWidgets('deleting a task asks first; a group task warns about the group', (tester) async {
+    final db = await _pump(
+      tester,
+      group: const {'id': 'g1', 'title': 'SE-2401'},
+      seed: (db) async {
+        await _insertTask(db, id: 't1', title: 'Own essay');
+        await _insertTask(db, id: 't2', title: 'Group report', isGroup: true, groupId: 'g1');
+      },
+    );
+    Future<bool> deleted(String id) async => (await tester.runAsync(
+      () => (db.select(db.tasks)..where((t) => t.id.equals(id))).getSingle(),
+    ))!.isDeleted;
+
+    await tester.tap(find.text('Own essay'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Удалить задание'));
+    await tester.tap(find.text('Удалить задание'));
+    await tester.pumpAndSettle();
+    expect(find.text('Удалить задание?'), findsOneWidget);
+    await tester.tap(find.text('Отмена'));
+    await _settle(tester);
+    expect(await deleted('t1'), isFalse);
+    await tester.tap(find.text('Удалить задание'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('confirm_dialog_ok')));
+    await _settle(tester);
+    await tester.pumpAndSettle();
+    expect(await deleted('t1'), isTrue);
+
+    await tester.tap(find.text('Group report'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Удалить задание'));
+    await tester.tap(find.text('Удалить задание'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('исчезнет у всех участников группы'), findsOneWidget);
+    await tester.tap(find.text('Отмена'));
+    await _settle(tester);
+    expect(await deleted('t2'), isFalse);
+    await _dispose(tester, db);
+  });
+
+  testWidgets('search filters by title or subject and explains an empty result',
+      (tester) async {
+    final db = await _pump(
+      tester,
+      seed: (db) async {
+        await _insertTask(db, id: 't1', title: 'Lab report', subject: 'Databases');
+        await _insertTask(db, id: 't2', title: 'Read chapter 4', subject: 'History');
+      },
+    );
+
+    await tester.tap(find.byKey(const ValueKey('tasks-search-toggle')));
+    await tester.pump();
+    final field = find.byKey(const ValueKey('tasks-search-field'));
+    expect(field, findsOneWidget);
+
+    await tester.enterText(field, 'datab');
+    await _settle(tester);
+    expect(find.text('Lab report'), findsOneWidget);
+    expect(find.text('Read chapter 4'), findsNothing);
+
+    await tester.enterText(field, 'CHAPTER');
+    await _settle(tester);
+    expect(find.text('Lab report'), findsNothing);
+    expect(find.text('Read chapter 4'), findsOneWidget);
+
+    await tester.enterText(field, 'nothing like this');
+    await _settle(tester);
+    expect(find.text('Ничего не найдено'), findsOneWidget);
+
+    // Closing the search shows every task again.
+    await tester.tap(find.byKey(const ValueKey('tasks-search-toggle')));
+    await _settle(tester);
+    expect(field, findsNothing);
+    expect(find.text('Lab report'), findsOneWidget);
+    expect(find.text('Read chapter 4'), findsOneWidget);
+    await _dispose(tester, db);
+  });
+
   testWidgets('group publish switch appears only when the user has a group', (tester) async {
     var db = await _pump(tester);
     await tester.tap(find.byTooltip('Новое задание'));

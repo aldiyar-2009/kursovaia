@@ -13,8 +13,11 @@ import 'package:studyplan/features/auth/presentation/account_actions.dart';
 import 'package:studyplan/features/auth/presentation/screens/edition_choice_screen.dart';
 import 'package:studyplan/features/main_shell/presentation/screens/main_shell_screen.dart';
 
-/// Wordmark on the page background while the saved session is restored.
+/// Logo, name and tagline while the saved session is restored; stays at
+/// least [minVisible] so it does not flash.
 class SplashScreen extends StatefulWidget {
+  static const minVisible = Duration(milliseconds: 900);
+
   final AppDatabase db;
   final ApiClient apiClient;
   final AppSettings settings;
@@ -38,7 +41,9 @@ class _SplashScreenState extends State<SplashScreen> {
   }
 
   Future<void> _initializeApp() async {
+    final shown = Future<void>.delayed(SplashScreen.minVisible);
     final prefs = await SharedPreferences.getInstance();
+    await shown;
     final savedBaseUrl = prefs.getString(kApiBaseUrlPrefsKey)?.trim();
     if (savedBaseUrl != null && savedBaseUrl.isNotEmpty) {
       final staleLocalhost =
@@ -111,12 +116,60 @@ class _SplashScreenState extends State<SplashScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
     return Scaffold(
-      backgroundColor: context.palette.background,
+      backgroundColor: palette.background,
       body: Center(
-        child: Text(
-          context.l10n.common_appName,
-          style: context.text.headlineMedium,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 32),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const AppLogo(),
+              const SizedBox(height: 16),
+              Text(
+                context.l10n.common_appName,
+                style: context.text.headlineMedium,
+              ),
+              const SizedBox(height: 4),
+              Text(
+                context.l10n.auth_tagline,
+                textAlign: TextAlign.center,
+                style: context.text.bodyMedium!.copyWith(
+                  color: palette.textSecondary,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// StudyPlan mark: a calendar with a check on the primary colour.
+class AppLogo extends StatelessWidget {
+  final double size;
+
+  const AppLogo({super.key, this.size = 72});
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Semantics(
+      label: context.l10n.common_appName,
+      image: true,
+      child: Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(
+          color: palette.primary,
+          borderRadius: BorderRadius.circular(size * 0.22),
+        ),
+        child: Icon(
+          Icons.event_available_outlined,
+          size: size * 0.5,
+          color: palette.onPrimary,
         ),
       ),
     );

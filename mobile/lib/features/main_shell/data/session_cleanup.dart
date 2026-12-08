@@ -1,5 +1,6 @@
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:studyplan/core/database/app_database.dart';
+import 'package:studyplan/core/database/project_dao.dart';
 import 'package:studyplan/core/sync/sync_bloc.dart';
 
 /// SharedPreferences keys holding the signed-in user's data. All of them are
@@ -17,9 +18,15 @@ const kSessionPrefsKeys = <String>[
   'college.snapshot',
   'college.timetable_ids',
   'college.group',
+  'college.calendar_track',
   'events.cache.upcoming',
   'events.cache.past',
+  'polls_cache',
+  kDemoClearedPrefsKey,
 ];
+
+/// Set once the user emptied their demo account (see `_onDemoCleared`).
+const kDemoClearedPrefsKey = 'demo.cleared';
 
 /// Prefix of the per-group materials caches (`group_materials_cache_<id>`).
 const kGroupMaterialsCachePrefix = 'group_materials_cache';
@@ -74,11 +81,18 @@ Future<void> clearLocalSession(
   }
 }
 
-/// After joining, creating or leaving a group: the cursor goes back to 0 so
-/// the next sync also pulls group tasks published before the change, and
-/// that sync starts. The bloc resets the cursor again right before syncing,
+/// After joining, creating or leaving a group: projects and cached polls of
+/// the previous group are removed from the device (the server sends no tombstones for them once
+/// the user is out), the cursor goes back to 0 so the next sync also pulls
+/// group tasks and projects published before the change, and that sync starts. The bloc resets the cursor again right before syncing,
 /// so a sync already in flight cannot overwrite the reset.
 Future<void> resyncAfterGroupChange(SyncBloc bloc) async {
+  try {
+    await ProjectDao(bloc.repository.db).purgeAll();
+  } catch (_) {}
+  try {
+    await (await SharedPreferences.getInstance()).remove('polls_cache');
+  } catch (_) {}
   try {
     await bloc.repository.resetCursor();
   } catch (_) {}

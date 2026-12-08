@@ -1,0 +1,93 @@
+{
+  "version": "1.0",
+  "exported_at": "2026-10-11T12:00:00.000Z",
+  "group_name": "ИВТ-21",
+  "subjects": [
+    {
+      "id": "e0000000-0000-0000-0000-000000000001",
+      "title": "Базы данных и СУБД",
+      "teacher_name": "Иванов И.И.",
+      "color_hex": "#0F766E"
+    },
+    {
+      "id": "e0000000-0000-0000-0000-000000000002",
+      "title": "Архитектура мобильных систем",
+      "teacher_name": "Петрова А.В.",
+      "color_hex": "#0284C7"
+    },
+    {
+      "id": "e0000000-0000-0000-0000-000000000003",
+      "title": "Математическая логика",
+      "teacher_name": "Сидоров К.М.",
+      "color_hex": "#D97706"
+    },
+    {
+      "id": "e0000000-0000-0000-0000-000000000004",
+      "title": "Иностранный язык",
+      "teacher_name": "Смит Дж.",
+      "color_hex": "#E11D48"
+    }
+  ],
+  "lessons": [
+    {
+      "id": "f0000000-0000-0000-0000-000000000001",
+      "subject_id": "e0000000-0000-0000-0000-000000000001",
+      "day_of_week": 1,
+      "start_time": "09:00",
+      "end_time": "10:30",
+      "classroom": "Ауд. 412",
+      "lesson_type": "lecture",
+      "is_cancelled": false,
+      "valid_from": "2026-09-01",
+      "valid_to": null
+    },
+    {
+      "id": "f0000000-0000-0000-0000-000000000002",
+      "subject_id": "e0000000-0000-0000-0000-000000000001",
+      "day_of_week": 1,
+      "start_time": "10:45",
+      "end_time": "12:15",
+      "classroom": "Лаб. 204",
+      "lesson_type": "lab",
+      "is_cancelled": false,
+      "valid_from": "2026-09-01",
+      "valid_to": null
+    },
+    {
+      "id": "f0000000-0000-0000-0000-000000000003",
+      "subject_id": "e0000000-0000-0000-0000-000000000002",
+      "day_of_week": 2,
+      "start_time": "12:45",
+      "end_time": "14:15",
+      "classroom": "Ауд. 310",
+      "lesson_type": "lecture",
+      "is_cancelled": false,
+      "valid_from": "2026-09-01",
+      "valid_to": null
+    },
+    {
+      "id": "f0000000-0000-0000-0000-000000000004",
+      "subject_id": "e0000000-0000-0000-0000-000000000003",
+      "day_of_week": 3,
+      "start_time": "09:00",
+      "end_time": "10:30",
+      "classroom": "Ауд. 505",
+      "lesson_type": "practice",
+      "is_cancelled": false,
+      "valid_from": "2026-09-01",
+      "valid_to": null
+    },
+    {
+      "id": "f0000000-0000-0000-0000-000000000005",
+      "subject_id": "e0000000-0000-0000-0000-000000000004",
+      "day_of_week": 4,
+      "start_time": "10:45",
+      "end_time": "12:15",
+      "classroom": "Лингв. 12",
+      "lesson_type": "practice",
+      "is_cancelled": false,
+      "valid_from": "2026-09-01",
+      "valid_to": null
+    }
+  ]
+}

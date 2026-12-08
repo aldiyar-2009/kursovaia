@@ -22,14 +22,24 @@ class GroupMember {
   final String id;
   final String name;
 
-  const GroupMember({required this.id, required this.name});
+  /// Skill tags from the member's profile (used for team matching).
+  final List<String> skills;
+
+  const GroupMember({
+    required this.id,
+    required this.name,
+    this.skills = const [],
+  });
 
   factory GroupMember.fromJson(Map<String, dynamic> json) => GroupMember(
         id: json['id']?.toString() ?? '',
         name: (json['name'] as String?)?.trim() ?? '',
+        skills: ((json['skills'] as List?) ?? const [])
+            .whereType<String>()
+            .toList(),
       );
 
-  Map<String, dynamic> toJson() => {'id': id, 'name': name};
+  Map<String, dynamic> toJson() => {'id': id, 'name': name, 'skills': skills};
 }
 
 /// The user's group and its members. [group] is null when the user is not in

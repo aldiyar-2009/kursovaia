@@ -80,11 +80,34 @@ export async function login({ email, password }) {
   return buildSession(user);
 }
 
-export async function updateMe(user, { name }) {
+export const MAX_SKILLS = 10;
+export const MAX_SKILL_LENGTH = 32;
+
+/** Trimmed skill tags without case-insensitive repeats; throws 400 on anything else. */
+function cleanSkills(skills) {
+  if (!Array.isArray(skills) || skills.length > MAX_SKILLS) throw badRequest(`skills must be an array of up to ${MAX_SKILLS} tags`);
+  const seen = new Set();
+  const out = [];
+  for (const skill of skills) {
+    if (!isNonEmptyString(skill, MAX_SKILL_LENGTH)) throw badRequest(`each skill must be non-empty (<=${MAX_SKILL_LENGTH} chars)`);
+    const key = skill.trim().toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(skill.trim());
+  }
+  return out;
+}
+
+export async function updateMe(user, { name, skills }) {
+  const patch = {};
   if (name !== undefined) {
     if (!isNonEmptyString(name, 120)) throw badRequest('Valid name is required');
-    await db('users').where({ id: user.id }).update({ name: name.trim(), updated_at: Date.now() });
-    user.name = name.trim();
+    patch.name = name.trim();
+  }
+  if (skills !== undefined) patch.skills_json = JSON.stringify(cleanSkills(skills));
+  if (Object.keys(patch).length) {
+    await db('users').where({ id: user.id }).update({ ...patch, updated_at: Date.now() });
+    Object.assign(user, patch);
   }
   return buildSession(user);
 }

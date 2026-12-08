@@ -46,6 +46,15 @@ DioException offline(RequestOptions options) => DioException(
       type: DioExceptionType.connectionError,
     );
 
+/// A 400 answer from the server (validation error).
+abstract final class DioBadRequest {
+  static DioException of(RequestOptions options) => DioException(
+        requestOptions: options,
+        response: Response(requestOptions: options, statusCode: 400),
+        type: DioExceptionType.badResponse,
+      );
+}
+
 Widget wrapApp(Widget child, {ThemeData? theme}) => MaterialApp(
       theme: theme ?? AppTheme.light(),
       locale: const Locale('ru'),

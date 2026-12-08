@@ -26,6 +26,10 @@ export function createApp({ webDist = findWebDist() } = {}) {
   app.use(helmet({
     crossOriginResourcePolicy: { policy: 'cross-origin' },
     contentSecurityPolicy: false,
+    // helmet's default `no-referrer` makes OpenStreetMap answer the campus map with
+    // "403 Access blocked" tiles: its tile usage policy identifies web apps by the Referer.
+    // The browser default sends other sites the origin only — never the path (invite codes).
+    referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
   }));
   app.use(cors({ origin: env.corsOrigins.includes('*') ? true : env.corsOrigins }));
   app.use(express.json({ limit: '5mb' }));

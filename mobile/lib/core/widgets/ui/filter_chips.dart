@@ -55,17 +55,28 @@ class AppFilterChip extends StatelessWidget {
   final bool selected;
   final VoidCallback onTap;
 
+  /// Shows a check mark while selected: for chips that are independent
+  /// toggles (several may be on) rather than one choice out of a row.
+  final bool checkmark;
+
   const AppFilterChip({
     super.key,
     required this.label,
     required this.selected,
     required this.onTap,
+    this.checkmark = false,
   });
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
     const radius = BorderRadius.all(Radius.circular(AppRadius.md));
+    // Translucent in both states: the theme's opaque surfaceMuted hover,
+    // started before a click selects the chip, stays under the mouse and
+    // would hide the onPrimary label.
+    final overlay = selected
+        ? p.onPrimary.withValues(alpha: 0.12)
+        : p.textPrimary.withValues(alpha: 0.06);
     return Semantics(
       button: true,
       selected: selected,
@@ -77,18 +88,34 @@ class AppFilterChip extends StatelessWidget {
         ),
         child: InkWell(
           borderRadius: radius,
+          hoverColor: overlay,
+          highlightColor: overlay,
+          focusColor: overlay,
           onTap: onTap,
           child: Container(
             height: kFilterChipHeight,
-            alignment: Alignment.center,
             padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Text(
-              label,
-              maxLines: 1,
-              style: context.text.labelMedium!.copyWith(
-                color: selected ? p.onPrimary : p.textPrimary,
-                fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-              ),
+            // Sized by its label: with an alignment the chip would stretch
+            // to the full width inside a Wrap and look like a button.
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (checkmark && selected) ...[
+                  Icon(Icons.check, size: 16, color: p.onPrimary),
+                  const SizedBox(width: 6),
+                ],
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: context.text.labelMedium!.copyWith(
+                      color: selected ? p.onPrimary : p.textPrimary,
+                      fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         ),

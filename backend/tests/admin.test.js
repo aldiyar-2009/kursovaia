@@ -104,4 +104,16 @@ describe('admin panel API', () => {
     assert.ok(res.body.admins >= 1);
     assert.equal(typeof res.body.published, 'number');
   });
+
+  test('stats count polls, projects and demo accounts without their classmates', async () => {
+    const admin = await makeAdmin();
+    const before = (await authed(admin.token).get('/api/admin/stats')).body;
+    assert.equal(typeof before.polls, 'number');
+    assert.equal(typeof before.projects, 'number');
+    await request(app).post('/api/auth/demo');
+    const after = (await authed(admin.token).get('/api/admin/stats')).body;
+    assert.equal(after.demo, before.demo + 1);
+    assert.equal(after.polls, before.polls + 1);
+    assert.equal(after.projects, before.projects + 1);
+  });
 });

@@ -30,4 +30,27 @@ export const authed = (token) => ({
   delete: (url) => request(app).delete(url).set('Authorization', `Bearer ${token}`),
 });
 
+/**
+ * Registers `names.length` users in one new group (the first one creates it).
+ * @returns {Promise<{ groupId: string, members: { token: string, user: object, api: ReturnType<typeof authed> }[] }>}
+ */
+export async function makeGroup(names = ['Aigerim', 'Daniyar', 'Timur'], title = 'SE-2401') {
+  const members = [];
+  for (const name of names) {
+    // eslint-disable-next-line no-await-in-loop
+    const m = await registerUser(name);
+    members.push({ token: m.token, user: m.user, api: authed(m.token) });
+  }
+  const created = await members[0].api.post('/api/groups').send({ title });
+  if (created.status !== 201) throw new Error(`group create failed: ${created.status}`);
+  const groupId = created.body.group.id;
+  const code = created.body.group.invite_code;
+  for (const m of members.slice(1)) {
+    // eslint-disable-next-line no-await-in-loop
+    const joined = await m.api.post('/api/groups/join').send({ invite_code: code });
+    if (joined.status !== 200) throw new Error(`join failed: ${joined.status}`);
+  }
+  return { groupId, members };
+}
+
 export { db, request };

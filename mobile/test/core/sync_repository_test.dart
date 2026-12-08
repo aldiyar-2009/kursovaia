@@ -302,6 +302,181 @@ void main() {
     });
   });
 
+  group('projects and cards (shared by the group)', () {
+    Future<void> insertProject(String id, {String status = 'pending_create'}) =>
+        db.into(db.projects).insert(ProjectsCompanion.insert(
+              id: id,
+              userId: 'u1',
+              groupId: 'g1',
+              title: 'Coursework',
+              memberIdsJson: '["u1","u2"]',
+              updatedAt: BigInt.from(100),
+              syncStatus: Value(status),
+            ));
+
+    Future<void> insertCard(String id, {String status = 'pending_update', String title = 'Local'}) =>
+        db.into(db.projectCards).insert(ProjectCardsCompanion.insert(
+              id: id,
+              userId: 'u1',
+              projectId: 'p1',
+              title: title,
+              status: const Value('in_progress'),
+              assigneeId: const Value('u2'),
+              dueDate: Value(BigInt.from(7000)),
+              position: const Value(2),
+              updatedAt: BigInt.from(100),
+              syncStatus: Value(status),
+            ));
+
+    Future<ProjectCard?> card(String id) =>
+        (db.select(db.projectCards)..where((t) => t.id.equals(id))).getSingleOrNull();
+
+    Map<String, dynamic> serverCard(String id, {String title = 'Server', bool deleted = false}) => {
+          'id': id,
+          'user_id': 'someone-else',
+          'project_id': 'p1',
+          'title': title,
+          'description': null,
+          'status': 'done',
+          'assignee_id': null,
+          'due_date': null,
+          'position': 0,
+          'completed_at': 800,
+          'is_deleted': deleted,
+          'updated_at': 900,
+        };
+
+    test('pushes pending rows with server keys', () async {
+      await insertProject('p1');
+      await insertCard('k1');
+
+      await repo.syncWithServer('u1');
+
+      final changes = sentPayload!['changes'] as Map<String, dynamic>;
+      expect(changes['projects'], [
+        {
+          'id': 'p1',
+          'group_id': 'g1',
+          'title': 'Coursework',
+          'description': null,
+          'due_date': null,
+          'member_ids_json': '["u1","u2"]',
+          'is_deleted': false,
+          'updated_at': 100,
+        }
+      ]);
+      expect(changes['project_cards'], [
+        {
+          'id': 'k1',
+          'project_id': 'p1',
+          'title': 'Local',
+          'description': null,
+          'status': 'in_progress',
+          'assignee_id': 'u2',
+          'due_date': 7000,
+          'position': 2,
+          'completed_at': null,
+          'is_deleted': false,
+          'updated_at': 100,
+        }
+      ]);
+      expect((await card('k1'))!.syncStatus, 'synced');
+      expect(await repo.getPendingChangesCount('u1'), 0);
+    });
+
+    test('asks for every group row once when a stored project has no creator yet', () async {
+      // A row stored before the creator column existed.
+      await insertProject('old', status: 'synced');
+
+      await repo.syncWithServer('u1');
+
+      expect(sentPayload!['full_group_pull'], isTrue);
+    });
+
+    test('pulls rows created by classmates as local copies of this account', () async {
+      await insertCard('gone', status: 'synced');
+      serverChanges = {
+        'projects': [
+          {
+            'id': 'p1',
+            'user_id': 'someone-else',
+            'group_id': 'g1',
+            'title': 'From server',
+            'description': 'd',
+            'due_date': 9000,
+            'member_ids_json': '["u2"]',
+            'is_deleted': 0,
+            'updated_at': 900,
+          }
+        ],
+        'project_cards': [serverCard('k1'), serverCard('gone', deleted: true)],
+      };
+
+      await repo.syncWithServer('u1');
+
+      final project = await db.select(db.projects).getSingle();
+      expect(project.userId, 'u1');
+      expect(project.title, 'From server');
+      expect(project.dueDate, BigInt.from(9000));
+      expect(project.memberIdsJson, '["u2"]');
+      // Who created it is kept: the creator may delete an unused project.
+      expect(project.creatorId, 'someone-else');
+      expect(sentPayload!.containsKey('full_group_pull'), isFalse);
+      final pulled = (await card('k1'))!;
+      expect(pulled.userId, 'u1');
+      expect(pulled.status, 'done');
+      expect(pulled.completedAt, BigInt.from(800));
+      expect(pulled.syncStatus, 'synced');
+      expect(await card('gone'), isNull);
+    });
+
+    for (final reason in ['forbidden', 'invalid_members']) {
+      test('a "$reason" rejection replaces the local edit with the server copy', () async {
+        await insertCard('k1');
+        serverRejected = [
+          {'table': 'project_cards', 'id': 'k1', 'reason': reason},
+        ];
+        serverChanges = {
+          'project_cards': [serverCard('k1')],
+        };
+
+        await repo.syncWithServer('u1');
+
+        final row = (await card('k1'))!;
+        expect(row.title, 'Server');
+        expect(row.syncStatus, 'synced');
+        expect(await repo.getPendingChangesCount('u1'), 0);
+      });
+    }
+
+    test('a rejected row the server does not have is dropped locally', () async {
+      await insertProject('p1');
+      await insertCard('k1', status: 'pending_create');
+      serverRejected = [
+        {'table': 'projects', 'id': 'p1', 'reason': 'forbidden'},
+        {'table': 'project_cards', 'id': 'k1', 'reason': 'forbidden'},
+      ];
+
+      await repo.syncWithServer('u1');
+
+      expect(await db.select(db.projects).get(), isEmpty);
+      expect(await card('k1'), isNull);
+      expect(await repo.getPendingChangesCount('u1'), 0);
+    });
+
+    test('a validation rejection keeps the row pending', () async {
+      await insertCard('k1');
+      serverRejected = [
+        {'table': 'project_cards', 'id': 'k1', 'reason': 'title is required (<=255 chars)'},
+      ];
+
+      await repo.syncWithServer('u1');
+
+      expect((await card('k1'))!.syncStatus, 'pending_update');
+      expect(await repo.getPendingChangesCount('u1'), 1);
+    });
+  });
+
   test('resetCursor sets last_synced_at back to 0', () async {
     await repo.syncWithServer('u1');
     expect(await repo.getLastSyncedAt(), 5000);

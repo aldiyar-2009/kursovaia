@@ -1,11 +1,14 @@
 import 'dart:convert';
 
 import 'package:drift/drift.dart';
+import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:studyplan/core/database/app_database.dart';
 import 'package:studyplan/core/network/api_client.dart';
 import 'package:studyplan/core/utils/uuid_util.dart';
 import 'package:studyplan/features/college/data/college_models.dart';
+import 'package:studyplan/features/schedule/domain/schedule_rules.dart'
+    show dateKey;
 
 /// SharedPreferences keys of the college data; removed on logout.
 const kCollegeSnapshotPrefsKey = 'college.snapshot';
@@ -36,6 +39,61 @@ class SnapshotResult {
   const SnapshotResult(this.snapshot, {this.fromCache = false});
 }
 
+/// Whether a timetable is in force on a given day.
+enum TimetablePeriod { current, expired, upcoming }
+
+/// Result of a timetable import: how many pairs and for which dates.
+class TimetableImport {
+  final int count;
+
+  /// Earliest `valid_from` / latest `valid_to` (YYYY-MM-DD) of the pairs;
+  /// null when some pair has no such bound.
+  final String? validFrom;
+  final String? validTo;
+
+  const TimetableImport({required this.count, this.validFrom, this.validTo});
+
+  factory TimetableImport.of(List<CollegeLesson> lessons) {
+    String? from;
+    String? to;
+    var openFrom = false;
+    var openTo = false;
+    for (final l in lessons) {
+      final f = l.validFrom;
+      final t = l.validTo;
+      if (f == null || f.isEmpty) {
+        openFrom = true;
+      } else if (from == null || f.compareTo(from) < 0) {
+        from = f;
+      }
+      if (t == null || t.isEmpty) {
+        openTo = true;
+      } else if (to == null || t.compareTo(to) > 0) {
+        to = t;
+      }
+    }
+    return TimetableImport(
+      count: lessons.length,
+      validFrom: openFrom ? null : from,
+      validTo: openTo ? null : to,
+    );
+  }
+
+  /// The server keeps old timetables: one whose last day has passed is
+  /// [TimetablePeriod.expired], one that has not begun is `upcoming`.
+  TimetablePeriod periodOn(DateTime today) {
+    final key = dateKey(today);
+    if (count == 0) return TimetablePeriod.current;
+    if (validTo != null && key.compareTo(validTo!) > 0) {
+      return TimetablePeriod.expired;
+    }
+    if (validFrom != null && key.compareTo(validFrom!) < 0) {
+      return TimetablePeriod.upcoming;
+    }
+    return TimetablePeriod.current;
+  }
+}
+
 /// College data: SmartNation snapshot (grades, assignments) and the group
 /// timetable, which is imported into the ordinary `subjects` / `lessons`
 /// tables so Home, reminders, ICS export and sync work with it as usual.
@@ -44,6 +102,10 @@ class CollegeRepository {
   final AppDatabase db;
 
   CollegeRepository({required this.apiClient, required this.db});
+
+  /// Ticks whenever the cached snapshot is written or removed, so screens
+  /// that only read the cache (Home) follow the ones that load it.
+  static final ValueNotifier<int> snapshotChanges = ValueNotifier<int>(0);
 
   Future<SnSnapshot?> cachedSnapshot() async {
     final prefs = await SharedPreferences.getInstance();
@@ -63,12 +125,21 @@ class CollegeRepository {
       final res = refresh
           ? await apiClient.dio.post<Map<String, dynamic>>('/college/refresh')
           : await apiClient.dio.get<Map<String, dynamic>>('/college/snapshot');
-      final json = res.data?['snapshot'];
+      final data = res.data;
+      final json = data?['snapshot'];
+      final prefs = await SharedPreferences.getInstance();
+      if (data != null && data.containsKey('snapshot') && json == null) {
+        // The server answered and has nothing (a cleared demo account):
+        // an old cached copy must not be shown as current.
+        await prefs.remove(kCollegeSnapshotPrefsKey);
+        snapshotChanges.value++;
+        return const SnapshotResult(null);
+      }
       if (json is! Map<String, dynamic>) {
         return SnapshotResult(await cachedSnapshot(), fromCache: true);
       }
-      final prefs = await SharedPreferences.getInstance();
       await prefs.setString(kCollegeSnapshotPrefsKey, jsonEncode(json));
+      snapshotChanges.value++;
       return SnapshotResult(SnSnapshot.fromJson(json));
     } catch (_) {
       return SnapshotResult(await cachedSnapshot(), fromCache: true);
@@ -103,13 +174,13 @@ class CollegeRepository {
   /// Downloads the timetable of [group] and writes it into the user's
   /// subjects and lessons. Ids are stable, so a repeated import updates the
   /// same rows; pairs that disappeared from the timetable are deleted.
-  /// Returns the number of pairs.
-  Future<int> importTimetable(String userId, String group) async {
+  /// Returns the number of pairs and the dates they are valid for.
+  Future<TimetableImport> importTimetable(String userId, String group) async {
     final lessons = await fetchTimetable(group);
     await applyTimetable(db, userId, group, lessons);
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(kCollegeGroupPrefsKey, group);
-    return lessons.length;
+    return TimetableImport.of(lessons);
   }
 }
 

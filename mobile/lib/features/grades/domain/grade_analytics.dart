@@ -123,9 +123,9 @@ List<AnalyticsCourse> coursesNeedingAttention(
 class FinalPlan {
   final AnalyticsCourse course;
 
-  /// Target total → required final (may be above [kMaxScore] = unreachable,
-  /// or ≤ 0 = already reached).
-  final List<(double, double)> targets;
+  /// Target total → what the final must bring ([finalNeed], the same rule
+  /// as on the course card).
+  final List<(double, FinalNeed)> targets;
 
   const FinalPlan(this.course, this.targets);
 }
@@ -142,6 +142,6 @@ List<FinalPlan> finalPlans(Iterable<AnalyticsCourse> courses) => [
   for (final c in courses)
     if (c.scores.finalExam == null && admissionRating(c.scores) != null)
       FinalPlan(c, [
-        for (final t in finalPlanTargets) (t, requiredFinal(c.scores, t)!),
+        for (final t in finalPlanTargets) (t, finalNeed(c.scores, t)!),
       ]),
 ];

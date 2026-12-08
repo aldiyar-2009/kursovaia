@@ -28,6 +28,13 @@ describe('web build hosting', () => {
     assert.equal((await request(app).get('/')).status, 200);
   });
 
+  test('pages tell third parties their origin only (map tiles need a Referer), never the path', async () => {
+    const app = createApp({ webDist });
+    // An invite link: the code in the path must not travel in a Referer, the origin may.
+    const res = await request(app).get('/join/ABC123');
+    assert.equal(res.headers['referrer-policy'], 'strict-origin-when-cross-origin');
+  });
+
   test('without a web build /join/:code is 404 and /api still works', async () => {
     const app = createApp({ webDist: null });
     assert.equal((await request(app).get('/join/ABC123')).status, 404);

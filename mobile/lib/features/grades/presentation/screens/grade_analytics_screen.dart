@@ -12,7 +12,6 @@ import 'package:studyplan/features/grades/domain/grade_analytics.dart';
 import 'package:studyplan/features/grades/domain/grade_calculator.dart';
 import 'package:studyplan/features/grades/domain/grading_rules.dart';
 import 'package:studyplan/features/grades/presentation/grades_presentation.dart';
-import 'package:studyplan/l10n/generated/app_localizations.dart';
 
 enum _Scope { current, all }
 
@@ -233,20 +232,21 @@ class _GradeAnalyticsScreenState extends State<GradeAnalyticsScreen> {
             for (final plan in plans)
               ListRow(
                 title: plan.course.title,
+                // Same rule and wording as «What is needed on the final»
+                // on the course card.
                 subtitle: [
-                  for (final (target, needed) in plan.targets)
-                    '${target.toStringAsFixed(0)}: ${_needed(l10n, needed)}',
-                ].join('   '),
+                  for (final (target, need) in plan.targets)
+                    target == kPassThreshold
+                        ? l10n.analytics_planPass(finalNeedText(l10n, need))
+                        : l10n.analytics_planTarget(
+                            target.toStringAsFixed(0),
+                            finalNeedText(l10n, need),
+                          ),
+                ].join(' · '),
               ),
           ],
         ),
       ],
     ];
-  }
-
-  String _needed(AppLocalizations l10n, double needed) {
-    if (needed <= 0) return l10n.analytics_reached;
-    if (needed > kMaxScore) return l10n.analytics_unreachable;
-    return needed.ceil().toString();
   }
 }

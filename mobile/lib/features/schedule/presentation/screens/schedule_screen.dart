@@ -10,7 +10,9 @@ import 'package:studyplan/core/widgets/ui/content_column.dart';
 import 'package:studyplan/core/widgets/ui/empty_state.dart';
 import 'package:studyplan/core/widgets/ui/list_row.dart';
 import 'package:studyplan/core/widgets/ui/status_label.dart';
+import 'package:studyplan/features/calendar/data/college_calendar.dart';
 import 'package:studyplan/features/calendar/presentation/screens/academic_calendar_screen.dart';
+import 'package:studyplan/features/calendar/presentation/screens/college_calendar_view.dart';
 import 'package:studyplan/features/schedule/domain/schedule_rules.dart';
 import 'package:studyplan/features/schedule/presentation/widgets/lesson_edit_sheet.dart';
 import 'package:studyplan/core/widgets/ui/segmented_toggle.dart';
@@ -19,7 +21,9 @@ import 'package:studyplan/features/schedule/presentation/widgets/week_strip.dart
 enum _Mode { lessons, calendar }
 
 /// Schedule tab: week of manual lessons and LMS class sessions, plus the
-/// academic calendar behind a «Пары / Календарь» switch.
+/// academic calendar behind a «Пары / Календарь» switch (the calendar of
+/// AITU in the university edition, the college schedule of the academic year
+/// in the college edition).
 class ScheduleScreen extends StatefulWidget {
   final AppDatabase db;
   final String userId;
@@ -30,9 +34,16 @@ class ScheduleScreen extends StatefulWidget {
   /// Overrides "today" (tests); defaults to the current date.
   final DateTime? today;
 
-  /// College edition: loads / refreshes the group timetable; the academic
-  /// calendar of AITU is hidden.
+  /// College edition: loads / refreshes the group timetable; the calendar
+  /// is the college schedule of the academic year.
   final VoidCallback? onImportTimetable;
+
+  /// College group («ПО2501») that selects the section of the schedule.
+  final String? collegeGroup;
+
+  /// Section chosen by hand, for a group the schedule does not name.
+  final CollegeTrack? collegeTrack;
+  final ValueChanged<CollegeTrack>? onCollegeTrackChosen;
 
   /// Opens «Обмен расписанием» (JSON export / import).
   final VoidCallback? onOpenExchange;
@@ -45,6 +56,9 @@ class ScheduleScreen extends StatefulWidget {
     this.today,
     this.onImportTimetable,
     this.onOpenExchange,
+    this.collegeGroup,
+    this.collegeTrack,
+    this.onCollegeTrackChosen,
   });
 
   @override
@@ -60,8 +74,12 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
 
   DateTime get _today => dayOnly(widget.today ?? DateTime.now());
 
-  /// The academic calendar is AITU's; the college edition has none.
-  bool get _showCalendar => widget.onImportTimetable == null;
+  bool get _isCollege => widget.onImportTimetable != null;
+
+  /// Section of the college schedule: by the group name, else chosen.
+  CollegeTrack? get _track => !_isCollege
+      ? null
+      : collegeTrackOf(widget.collegeGroup) ?? widget.collegeTrack;
 
   @override
   void initState() {
@@ -82,23 +100,29 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
     });
   }
 
-  void _addLesson() {
-    LessonEditSheet.show(
-      context,
-      db: widget.db,
-      userId: widget.userId,
-      initialDate: _selected,
-    );
-  }
+  Future<void> _addLesson() => _openLesson(null);
 
-  void _editLesson(Lesson lesson) {
-    LessonEditSheet.show(
+  Future<void> _editLesson(Lesson lesson) => _openLesson(lesson);
+
+  /// After saving, the list moves to the day of the lesson: a pair added
+  /// for another weekday would otherwise seem lost.
+  Future<void> _openLesson(Lesson? lesson) async {
+    final l10n = context.l10n;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final day = await LessonEditSheet.show(
       context,
       db: widget.db,
       userId: widget.userId,
       initialDate: _selected,
       lesson: lesson,
     );
+    if (day == null || !mounted) return;
+    if (dateKey(day) != dateKey(_selected)) {
+      setState(() => _selected = dayOnly(day));
+      messenger?.showSnackBar(
+        SnackBar(content: Text(l10n.schedule_lessonSaved)),
+      );
+    }
   }
 
   @override
@@ -114,7 +138,15 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
               onPressed: _addLesson,
               icon: const Icon(Icons.add),
             ),
-          if (widget.onImportTimetable != null || widget.onOpenExchange != null)
+          // A menu with a single item is just a longer way to one action.
+          if (widget.onImportTimetable == null && widget.onOpenExchange != null)
+            IconButton(
+              key: const ValueKey('schedule-exchange'),
+              tooltip: l10n.exchange_title,
+              icon: const Icon(Icons.ios_share_outlined),
+              onPressed: widget.onOpenExchange,
+            )
+          else if (widget.onImportTimetable != null)
             PopupMenuButton<VoidCallback>(
               key: const ValueKey('schedule-menu'),
               onSelected: (action) => action(),
@@ -141,8 +173,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (_showCalendar)
-                Padding(
+              Padding(
                   padding: EdgeInsets.fromLTRB(inset, 0, inset, 8),
                   child: Align(
                     alignment: Alignment.centerLeft,
@@ -162,8 +193,15 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                   ),
                 ),
               Expanded(
-                child: _mode == _Mode.lessons || !_showCalendar
+                child: _mode == _Mode.lessons
                     ? _lessonsBody(context, inset)
+                    : _isCollege
+                    ? CollegeCalendarView(
+                        today: _today,
+                        group: widget.collegeGroup,
+                        chosenTrack: widget.collegeTrack,
+                        onTrackChosen: widget.onCollegeTrackChosen,
+                      )
                     : AcademicCalendarView(today: _today),
               ),
             ],
@@ -244,6 +282,11 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
       lmsClasses: classes,
       semesterStart: widget.semesterStart,
     );
+    final span = scheduleSpan(
+      lessons: lessons,
+      lmsClasses: classes,
+      semesterStart: widget.semesterStart,
+    );
 
     final week = DateUtil.academicWeekNumber(
       _selected,
@@ -255,6 +298,15 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
             week,
             week.isEven ? l10n.schedule_parityEven : l10n.schedule_parityOdd,
           );
+    // College: practice, session or holidays of the schedule explain an
+    // empty day better than «the timetable is over».
+    final gap = entries.isEmpty
+        ? collegeGapOn(
+            _track,
+            _selected,
+            covered: timetableCovers(_selected, lessons),
+          )
+        : null;
     final dayMonth = DateFormat('d MMMM', locale);
     final range = '${dayMonth.format(monday)} – ${dayMonth.format(sunday)}';
     final isCurrentWeek = dateKey(monday) == dateKey(mondayOf(_today));
@@ -335,7 +387,46 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
                   ),
                 ),
               ),
-              if (entries.isEmpty)
+              if (gap != null)
+                _SpanNotice(
+                  key: const ValueKey('schedule-college-period'),
+                  title: collegeGapTitle(l10n, locale, gap),
+                  message: collegeGapMessage(l10n, locale, gap),
+                  actionLabel: span.endedBefore(_selected)
+                      ? l10n.schedule_showLastWeek
+                      : span.startsAfter(_selected)
+                      ? l10n.schedule_showFirstWeek
+                      : null,
+                  onAction: span.endedBefore(_selected)
+                      ? () => setState(() => _selected = span.last!)
+                      : span.startsAfter(_selected)
+                      ? () => setState(() => _selected = span.first!)
+                      : null,
+                )
+              else if (entries.isEmpty && span.endedBefore(_selected))
+                _SpanNotice(
+                  key: const ValueKey('schedule-ended'),
+                  title: l10n.schedule_endedTitle(
+                    DateFormat.MMMMd(locale).format(span.last!),
+                  ),
+                  // Only the college timetable comes from the server.
+                  message: widget.onImportTimetable != null
+                      ? l10n.schedule_endedCollege
+                      : l10n.schedule_endedMessage,
+                  actionLabel: l10n.schedule_showLastWeek,
+                  onAction: () => setState(() => _selected = span.last!),
+                )
+              else if (entries.isEmpty && span.startsAfter(_selected))
+                _SpanNotice(
+                  key: const ValueKey('schedule-not-started'),
+                  title: l10n.schedule_notStartedTitle(
+                    DateFormat.MMMMd(locale).format(span.first!),
+                  ),
+                  message: l10n.schedule_notStartedMessage,
+                  actionLabel: l10n.schedule_showFirstWeek,
+                  onAction: () => setState(() => _selected = span.first!),
+                )
+              else if (entries.isEmpty)
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 24),
                   child: Text(
@@ -364,6 +455,60 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Shown instead of «no classes this day» when the selected day lies outside
+/// the dates the timetable covers, or in a period of the college schedule
+/// without ordinary classes: says why and leads to the nearest week that
+/// has classes.
+class _SpanNotice extends StatelessWidget {
+  final String title;
+  final String message;
+  final String? actionLabel;
+  final VoidCallback? onAction;
+
+  const _SpanNotice({
+    super.key,
+    required this.title,
+    required this.message,
+    this.actionLabel,
+    this.onAction,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 24),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 360),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                title,
+                textAlign: TextAlign.center,
+                style: context.text.titleSmall,
+              ),
+              const SizedBox(height: 6),
+              Text(
+                message,
+                textAlign: TextAlign.center,
+                style: context.text.bodyMedium!.copyWith(
+                  color: p.textSecondary,
+                ),
+              ),
+              if (actionLabel != null && onAction != null) ...[
+                const SizedBox(height: 16),
+                OutlinedButton(onPressed: onAction, child: Text(actionLabel!)),
+              ],
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

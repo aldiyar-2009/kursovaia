@@ -10,8 +10,12 @@ import 'package:studyplan/core/widgets/ui/content_column.dart';
 import 'package:studyplan/core/widgets/ui/list_row.dart';
 import 'package:studyplan/core/widgets/ui/section_header.dart';
 import 'package:studyplan/features/group/data/group_repository.dart';
+import 'package:studyplan/features/group/presentation/screens/free_time_screen.dart';
+import 'package:studyplan/features/group/presentation/screens/teams_screen.dart';
 import 'package:studyplan/features/group/presentation/widgets/group_forms.dart';
 import 'package:studyplan/features/materials/presentation/screens/materials_screen.dart';
+import 'package:studyplan/features/polls/presentation/screens/polls_screen.dart';
+import 'package:studyplan/features/projects/presentation/screens/projects_screen.dart';
 
 /// Shares [text] through the system share sheet. Throws when sharing is not
 /// possible; the caller then copies the text to the clipboard instead.
@@ -221,6 +225,36 @@ class _GroupScreenState extends State<GroupScreen> {
     );
   }
 
+  void _push(Widget screen) {
+    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => screen));
+  }
+
+  void _openPolls() =>
+      _push(PollsScreen(apiClient: widget.apiClient, userId: widget.userId));
+
+  void _openProjects() => _push(ProjectsScreen(
+        db: widget.db,
+        userId: widget.userId,
+        groupId: _snapshot.group!['id'] as String,
+        members: _snapshot.members,
+      ));
+
+  void _openFreeTime() => _push(FreeTimeScreen(
+        db: widget.db,
+        apiClient: widget.apiClient,
+        userId: widget.userId,
+        groupId: _snapshot.group!['id'] as String,
+        members: _snapshot.members,
+      ));
+
+  void _openTeams() => _push(TeamsScreen(
+        db: widget.db,
+        apiClient: widget.apiClient,
+        userId: widget.userId,
+        groupId: _snapshot.group!['id'] as String,
+        members: _snapshot.members,
+      ));
+
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
@@ -251,6 +285,10 @@ class _GroupScreenState extends State<GroupScreen> {
         onCopy: _copyCode,
         onInvite: _invite,
         onOpenMaterials: _openMaterials,
+        onOpenPolls: _openPolls,
+        onOpenProjects: _openProjects,
+        onOpenFreeTime: _openFreeTime,
+        onOpenTeams: _openTeams,
         onLeave: _leave,
       );
     }
@@ -278,6 +316,10 @@ class _GroupDetails extends StatelessWidget {
   final ValueChanged<String> onCopy;
   final void Function(String title, String code) onInvite;
   final VoidCallback onOpenMaterials;
+  final VoidCallback onOpenPolls;
+  final VoidCallback onOpenProjects;
+  final VoidCallback onOpenFreeTime;
+  final VoidCallback onOpenTeams;
   final VoidCallback onLeave;
 
   const _GroupDetails({
@@ -289,6 +331,10 @@ class _GroupDetails extends StatelessWidget {
     required this.onCopy,
     required this.onInvite,
     required this.onOpenMaterials,
+    required this.onOpenPolls,
+    required this.onOpenProjects,
+    required this.onOpenFreeTime,
+    required this.onOpenTeams,
     required this.onLeave,
   });
 
@@ -302,7 +348,7 @@ class _GroupDetails extends StatelessWidget {
 
     return LayoutBuilder(
       builder: (context, constraints) => ListView(
-        padding: contentPadding(constraints.maxWidth, top: 4, bottom: 32),
+        padding: contentPadding(constraints.maxWidth, top: 4, bottom: 96),
         children: [
           if (offline) ...[
             _OfflineNotice(onRetry: onRetry),
@@ -373,6 +419,39 @@ class _GroupDetails extends StatelessWidget {
                 title: l10n.group_materials,
                 trailing: const ListRowChevron(),
                 onTap: onOpenMaterials,
+              ),
+            ],
+          ),
+          SectionHeader(l10n.group_toolsSection),
+          ListGroup(
+            children: [
+              ListRow(
+                key: const ValueKey('group_polls'),
+                title: l10n.group_polls,
+                subtitle: l10n.group_pollsHint,
+                trailing: const ListRowChevron(),
+                onTap: onOpenPolls,
+              ),
+              ListRow(
+                key: const ValueKey('group_projects'),
+                title: l10n.group_projects,
+                subtitle: l10n.group_projectsHint,
+                trailing: const ListRowChevron(),
+                onTap: onOpenProjects,
+              ),
+              ListRow(
+                key: const ValueKey('group_free_time'),
+                title: l10n.group_freeTime,
+                subtitle: l10n.group_freeTimeHint,
+                trailing: const ListRowChevron(),
+                onTap: onOpenFreeTime,
+              ),
+              ListRow(
+                key: const ValueKey('group_teams'),
+                title: l10n.group_teams,
+                subtitle: l10n.group_teamsHint,
+                trailing: const ListRowChevron(),
+                onTap: onOpenTeams,
               ),
             ],
           ),

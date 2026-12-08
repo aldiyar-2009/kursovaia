@@ -6,6 +6,7 @@ import { SYNC_ORDER } from '../db/schema.js';
 import { badRequest, forbidden } from '../utils/http-error.js';
 import { generateInviteCode, newId, toBool } from '../utils/validators.js';
 import { buildSession } from './auth.service.js';
+import { fillDemoGroup } from './demo-group.js';
 import { buildStats } from './smartnation/sync.js';
 
 /**
@@ -427,6 +428,7 @@ async function createCollegeDemoAccount() {
       updated_at: now,
     });
     await fillCollegeDemoData(trx, userId, groupId);
+    await fillDemoGroup(trx, { userId, groupId, edition: 'college', now });
     await trx('sn_snapshots').insert({
       user_id: userId,
       data: JSON.stringify(buildCollegeDemoSnapshot(now)),
@@ -472,7 +474,9 @@ export async function createDemoAccount({ edition } = {}) {
       created_at: now,
       updated_at: now,
     });
-    return fillDemoData(trx, userId, groupId, name);
+    const files = await fillDemoData(trx, userId, groupId, name);
+    await fillDemoGroup(trx, { userId, groupId, edition: 'university', now });
+    return files;
   });
   await writeFiles(stored);
   return buildSession(await db('users').where({ id: userId }).first());
@@ -491,6 +495,9 @@ export async function clearDemoData(user) {
       await trx(table).where({ user_id: user.id, is_deleted: false })
         .update({ is_deleted: true, updated_at: now, server_updated_at: now });
     }
+    // Polls are not synced rows: the demo group is the visitor's own, so all its polls go.
+    const ownGroup = await trx('groups').where({ id: user.group_id ?? null, created_by: user.id }).first('id');
+    if (ownGroup) await trx('polls').where({ group_id: ownGroup.id }).update({ is_deleted: true });
     await trx('sn_snapshots').where({ user_id: user.id }).del();
     const materials = await trx('course_materials').where({ uploader_id: user.id }).select('file_path');
     await trx('course_materials').where({ uploader_id: user.id }).del();

@@ -36,14 +36,16 @@ class LessonEditSheet extends StatefulWidget {
     this.lesson,
   });
 
-  static Future<void> show(
+  /// Completes with the day the saved lesson falls on (the one-off date, or
+  /// its weekday in the week of [initialDate]); null when nothing was saved.
+  static Future<DateTime?> show(
     BuildContext context, {
     required AppDatabase db,
     required String userId,
     required DateTime initialDate,
     Lesson? lesson,
   }) {
-    return showAppSheetCustom<void>(
+    return showAppSheetCustom<DateTime>(
       context,
       builder: (_) => LessonEditSheet(
         db: db,
@@ -243,7 +245,13 @@ class _LessonEditSheetState extends State<LessonEditSheet> {
             .write(fields.copyWith(syncStatus: Value(status)));
       }
     });
-    if (mounted) Navigator.of(context).pop();
+    if (!mounted) return;
+    final monday = mondayOf(widget.initialDate);
+    Navigator.of(context).pop(
+      _repeat == _Repeat.once
+          ? _date
+          : DateTime(monday.year, monday.month, monday.day + _weekday - 1),
+    );
   }
 
   Future<void> _delete() async {

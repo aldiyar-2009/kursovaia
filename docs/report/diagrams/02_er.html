@@ -14,8 +14,11 @@ const T = {
   subjects: [['PK', 'id', 'uuid'], ['FK', 'user_id', 'uuid'], ['', 'title', 'varchar(160)'], ['', 'teacher_name', 'varchar(160)'], ['', 'color_hex', 'varchar(9)'], ['', 'is_deleted', 'boolean'], ['', 'updated_at', 'bigint'], ['', 'server_updated_at', 'bigint']],
   lessons: [['PK', 'id', 'uuid'], ['FK', 'subject_id', 'uuid'], ['FK', 'user_id', 'uuid'], ['', 'day_of_week', 'smallint'], ['', 'start_time, end_time', 'varchar(5)'], ['', 'classroom', 'varchar(64)'], ['', 'lesson_type', 'varchar(16)'], ['', 'is_even_week', 'boolean'], ['', 'specific_date', 'varchar(10)'], ['', 'is_cancelled', 'boolean'], ['', 'is_deleted', 'boolean'], ['', 'updated_at, server_updated_at', 'bigint']],
   announcements: [['PK', 'id', 'uuid'], ['', 'title', 'varchar(200)'], ['', 'body', 'text'], ['', 'is_published', 'boolean'], ['', 'published_at', 'bigint'], ['FK', 'author_id', 'uuid'], ['', 'created_at, updated_at', 'bigint']],
-  groups: [['PK', 'id', 'uuid'], ['', 'title', 'varchar(64)'], ['', 'invite_code (UQ)', 'varchar(16)'], ['', 'semester', 'int'], ['', 'semester_start', 'varchar(10)'], ['', 'created_by', 'uuid'], ['', 'created_at, updated_at', 'bigint']],
-  users: [['PK', 'id', 'uuid'], ['', 'email (UQ)', 'varchar(255)'], ['', 'password_hash', 'varchar(255)'], ['', 'name', 'varchar(120)'], ['', 'role (user | admin)', 'varchar(16)'], ['', 'is_blocked', 'boolean'], ['', 'is_demo', 'boolean'], ['FK', 'group_id', 'uuid'], ['', 'created_at, updated_at', 'bigint']],
+  groups: [['PK', 'id', 'uuid'], ['', 'title', 'varchar(64)'], ['', 'invite_code (UQ)', 'varchar(16)'], ['', 'semester', 'int'], ['', 'semester_start', 'varchar(10)'], ['', 'sn_group_name (UQ)', 'varchar(32)'], ['', 'created_by', 'uuid'], ['', 'created_at, updated_at', 'bigint']],
+  users: [['PK', 'id', 'uuid'], ['', 'email (UQ)', 'varchar(255)'], ['', 'password_hash', 'varchar(255)'], ['', 'name', 'varchar(120)'], ['', 'role (user | admin)', 'varchar(16)'], ['', 'edition', 'varchar(16)'], ['', 'is_blocked', 'boolean'], ['', 'is_demo', 'boolean'], ['FK', 'group_id', 'uuid'], ['', 'sn_iin (UQ), sn_group', 'varchar(32)'], ['', 'sn_credentials_enc', 'text'], ['', 'created_at, updated_at', 'bigint']],
+  sn_snapshots: [['PK', 'user_id (FK)', 'uuid'], ['', 'data (JSON)', 'text'], ['', 'synced_at', 'bigint']],
+  timetable_lessons: [['PK', 'id', 'serial'], ['(FK)', 'group_name', 'varchar(32)'], ['', 'day_of_week, pair_no', 'int'], ['', 'start_time, end_time', 'varchar(5)'], ['', 'subject', 'varchar(150)'], ['', 'teacher', 'varchar(150)'], ['', 'room', 'varchar(50)'], ['', 'valid_from, valid_to', 'varchar(10)']],
+  events: [['PK', 'id', 'serial'], ['', 'source, external_id (UQ)', 'varchar(64)'], ['', 'title', 'varchar(200)'], ['', 'text', 'text'], ['', 'starts_at', 'bigint'], ['', 'place', 'varchar(200)'], ['', 'link, post_url', 'text'], ['', 'posted_at, updated_at', 'bigint']],
   lms_courses: [['PK', 'id', 'uuid'], ['FK', 'user_id', 'uuid'], ['(FK)', 'subject_id', 'uuid'], ['', 'source', 'varchar(8)'], ['', 'lms_course_id', 'int'], ['', 'title', 'varchar(255)'], ['', 'credits', 'int'], ['', 'register_midterm', 'double'], ['', 'register_endterm', 'double'], ['', 'final_exam, total', 'double'], ['', 'grade_items_json', 'text'], ['', 'is_deleted', 'boolean'], ['', 'updated_at, server_updated_at', 'bigint']],
   tasks: [['PK', 'id', 'uuid'], ['FK', 'user_id', 'uuid'], ['FK', 'group_id', 'uuid'], ['(FK)', 'subject_id', 'uuid'], ['', 'title', 'varchar(255)'], ['', 'description', 'text'], ['', 'due_date', 'bigint'], ['', 'priority', 'smallint'], ['', 'status', 'varchar(16)'], ['', 'is_group', 'boolean'], ['', 'is_deleted', 'boolean'], ['', 'updated_at, server_updated_at', 'bigint']],
   subtasks: [['PK', 'id', 'uuid'], ['FK', 'task_id', 'uuid'], ['FK', 'user_id', 'uuid'], ['', 'title', 'varchar(255)'], ['', 'is_done', 'boolean'], ['', 'position', 'int'], ['', 'is_deleted', 'boolean'], ['', 'updated_at, server_updated_at', 'bigint']],
@@ -23,9 +26,9 @@ const T = {
   lms_materials: [['PK', 'id', 'uuid'], ['FK', 'user_id', 'uuid'], ['', 'lms_module_id', 'int'], ['(FK)', 'lms_course_id', 'int'], ['', 'course_title', 'varchar(255)'], ['', 'title', 'varchar(255)'], ['', 'material_type', 'varchar(16)'], ['', 'url', 'varchar(1024)'], ['', 'is_deleted', 'boolean'], ['', 'updated_at, server_updated_at', 'bigint']],
 };
 const LAYOUT = [
-  ['course_materials', 'subjects', 'lessons', 'announcements'],
-  ['groups', 'users', 'lms_courses'],
-  ['tasks', 'subtasks', 'lms_events', 'lms_materials'],
+  ['course_materials', 'subjects', 'lessons', 'announcements', 'timetable_lessons'],
+  ['groups', 'users', 'lms_courses', 'sn_snapshots'],
+  ['tasks', 'subtasks', 'lms_events', 'lms_materials', 'events'],
 ];
 const GAP = [60, 90, 60];
 const pos = {};
@@ -42,7 +45,7 @@ LAYOUT.forEach((col, ci) => {
       '<div class="pad"></div>';
     root.appendChild(t);
     pos[name] = { x: COLS[ci], y, h, col: ci };
-    y += h + GAP[ci] + (ci === 1 ? 140 : 0);
+    y += h + GAP[ci] + (ci === 1 && y < 1200 ? 140 : 0);
   }
 });
 const fy = (tbl, field) => pos[tbl].y + HEAD + T[tbl].findIndex((r) => r[1] === field) * ROW + ROW / 2;
@@ -85,6 +88,15 @@ link('users', 'id', 'lms_materials', 'user_id', RB[1]);
 link('subjects', 'id', 'lms_courses', 'subject_id', LB[1], { dashed: true });
 link('lms_courses', 'lms_course_id', 'lms_events', 'lms_course_id', RB[2], { dashed: true });
 link('lms_courses', 'lms_course_id', 'lms_materials', 'lms_course_id', RB[2], { dashed: true });
+// College edition: users 1:1 sn_snapshots (right of column 1),
+// groups.sn_group_name 1:N timetable_lessons.group_name (left of column 1).
+{
+  const ya = fy('users', 'id'), yb = fy('sn_snapshots', 'user_id (FK)'), x = R('users') + 25;
+  arrow([[R('users'), ya], [x, ya], [x, yb], [R('sn_snapshots'), yb]]);
+  text(R('users') + 6, ya - 32, '1', { cls: 'plain big' });
+  text(R('sn_snapshots') + 6, yb - 32, '1', { cls: 'plain big' });
+}
+link('groups', 'sn_group_name (UQ)', 'timetable_lessons', 'group_name', LB[2], { dashed: true });
 
 const bottom = Math.max(...Object.values(pos).map((p) => p.y + p.h)) + 50;
 document.getElementById('d').style.height = (bottom + 120) + 'px';

@@ -5,6 +5,8 @@ import 'package:studyplan/core/theme/theme_ext.dart';
 import 'package:studyplan/core/utils/due_format.dart';
 import 'package:studyplan/core/widgets/ui/list_row.dart';
 import 'package:studyplan/core/widgets/ui/status_label.dart';
+import 'package:studyplan/features/events/presentation/events_screen.dart'
+    show localizedTaskContext;
 import 'package:studyplan/features/grades/domain/grade_calculator.dart';
 import 'package:studyplan/features/grades/domain/grading_rules.dart';
 import 'package:studyplan/features/grades/presentation/grades_presentation.dart';
@@ -213,7 +215,7 @@ class DeadlineRow extends StatelessWidget {
       DeadlineSource.group => l10n.home_sourceGroup,
       DeadlineSource.own => null,
     };
-    final subject = deadline.subject?.trim();
+    final subject = localizedTaskContext(l10n, deadline.subject?.trim());
     final hasMeta = label != null || (subject != null && subject.isNotEmpty);
 
     final row = ConstrainedBox(

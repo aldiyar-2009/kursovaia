@@ -12,6 +12,7 @@ import 'package:studyplan/core/widgets/ui/list_row.dart';
 import 'package:studyplan/core/widgets/ui/segmented_toggle.dart';
 import 'package:studyplan/core/widgets/ui/status_label.dart';
 import 'package:studyplan/features/events/data/events_repository.dart';
+import 'package:studyplan/l10n/generated/app_localizations.dart';
 
 /// Events from the public Telegram channel: upcoming / past, with
 /// registration links and «add to my plan» (a personal task).
@@ -20,11 +21,16 @@ class EventsScreen extends StatefulWidget {
   final EventsRepository repository;
   final String userId;
 
+  /// College edition: the channel belongs to the university, which the
+  /// screen says openly instead of passing its events off as the college's.
+  final bool isCollege;
+
   const EventsScreen({
     super.key,
     required this.db,
     required this.repository,
     required this.userId,
+    this.isCollege = false,
   });
 
   @override
@@ -184,6 +190,18 @@ class EventList extends StatelessWidget {
   }
 }
 
+/// «Событие» in every language of the app. The tag of a task made from an
+/// event is stored as text, so one saved under another language is still
+/// recognised and shown in the current one.
+const kEventTaskTags = {'Событие', 'Event', 'Іс-шара'};
+
+/// [stored] as it should be displayed: the event tag follows the current
+/// language, any other subject title is returned unchanged.
+String? localizedTaskContext(AppLocalizations l10n, String? stored) =>
+    stored != null && kEventTaskTags.contains(stored.trim())
+    ? l10n.events_taskTag
+    : stored;
+
 /// Creates the personal task for [event]; a snackbar confirms.
 Future<void> addEventToPlan(
   BuildContext context,
@@ -201,6 +219,8 @@ Future<void> addEventToPlan(
     id: event.taskId(userId),
     userId: userId,
     title: event.title,
+    // Marks the task in the list: it came from «Events», not from the user.
+    subjectTitle: l10n.events_taskTag,
     description: details.isEmpty ? null : details,
     due: event.planDate,
     priority: 3,
@@ -354,7 +374,8 @@ class _EventRow extends StatelessWidget {
               else if (onAdd != null)
                 IconButton(
                   tooltip: l10n.events_addToPlan,
-                  icon: const Icon(Icons.add_task_outlined, size: 20),
+                  // Not the «group task» icon: this adds to the own plan only.
+                  icon: const Icon(Icons.playlist_add, size: 22),
                   onPressed: onAdd,
                 ),
             ],

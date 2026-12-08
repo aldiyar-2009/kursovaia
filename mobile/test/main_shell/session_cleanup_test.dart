@@ -99,4 +99,41 @@ void main() {
     expect(repo.cursorsAtSync, [0]);
     await bloc.close();
   });
+
+  test('resyncAfterGroupChange drops projects of the previous group', () async {
+    SharedPreferences.setMockInitialValues({'polls_cache': '[]'});
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    await db.into(db.projects).insert(ProjectsCompanion.insert(
+          id: 'p1',
+          userId: 'u1',
+          groupId: 'old-group',
+          title: 'Old project',
+          memberIdsJson: '["u1"]',
+          updatedAt: BigInt.from(1),
+          syncStatus: const Value('pending_update'),
+        ));
+    await db.into(db.projectCards).insert(ProjectCardsCompanion.insert(
+          id: 'k1',
+          userId: 'u1',
+          projectId: 'p1',
+          title: 'Old card',
+          updatedAt: BigInt.from(1),
+        ));
+    final bloc = SyncBloc(
+      repository: FakeSyncRepository(db),
+      userId: 'u1',
+      listenToConnectivity: false,
+      watchLocalChanges: false,
+    );
+
+    await resyncAfterGroupChange(bloc);
+
+    expect(await db.select(db.projects).get(), isEmpty);
+    expect(await db.select(db.projectCards).get(), isEmpty);
+    // Polls of the previous group must not be readable offline either.
+    expect((await SharedPreferences.getInstance()).containsKey('polls_cache'), isFalse);
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    await bloc.close();
+  });
 }

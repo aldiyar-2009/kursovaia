@@ -1,5 +1,7 @@
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -8,6 +10,7 @@ import 'package:studyplan/core/network/api_client.dart';
 import 'package:studyplan/core/settings/app_settings.dart';
 import 'package:studyplan/core/theme/app_theme.dart';
 import 'package:studyplan/features/auth/data/session_service.dart';
+import 'package:studyplan/features/home/presentation/screens/home_screen.dart';
 import 'package:studyplan/features/main_shell/presentation/screens/main_shell_screen.dart';
 import 'package:studyplan/features/more/presentation/screens/more_screen.dart';
 import 'package:studyplan/l10n/generated/app_localizations.dart';
@@ -83,6 +86,109 @@ void main() {
     expect(find.text('Синхронизация'), findsNothing);
     expect(_repo.syncCalls, 0);
     expect(tester.takeException(), isNull);
+    await _dispose(tester, db);
+  });
+
+  testWidgets('the banner can be closed; in guest mode «Ещё» does not repeat it', (tester) async {
+    final db = await _pumpShell(tester, const Size(400, 800), user: guestUser());
+
+    // «More» starts with the same call to sign in.
+    await tester.tap(find.text('Ещё'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('guest_banner')), findsNothing);
+    expect(find.byKey(const ValueKey('more_sign_in')), findsOneWidget);
+
+    await tester.tap(find.text('Главная'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('guest_banner')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('account_banner_dismiss')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('guest_banner')), findsNothing);
+    await tester.tap(find.text('Задания'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('guest_banner')), findsNothing);
+    await _dispose(tester, db);
+  });
+
+  testWidgets('the banner spans the whole width on a wide window', (tester) async {
+    final db = await _pumpShell(
+      tester,
+      const Size(1280, 800),
+      user: const {'id': 'd1', 'name': 'Demo Student', 'email': null, 'is_demo': true},
+    );
+    final banner = tester.getSize(find.byKey(const ValueKey('demo_banner')));
+    final content = tester.getSize(find.byType(HomeScreen));
+    expect(banner.width, content.width);
+    await _dispose(tester, db);
+  });
+
+  testWidgets('clearing a demo account empties the device at once and updates the banner', (tester) async {
+    // This test lets real time pass (drift): give the connectivity plugin
+    // something to talk to.
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    const status = EventChannel('dev.fluttercommunity.plus/connectivity_status');
+    const check = MethodChannel('dev.fluttercommunity.plus/connectivity');
+    messenger.setMockStreamHandler(status, MockStreamHandler.inline(onListen: (_, _) {}));
+    messenger.setMockMethodCallHandler(check, (_) async => ['wifi']);
+    addTearDown(() {
+      messenger.setMockStreamHandler(status, null);
+      messenger.setMockMethodCallHandler(check, null);
+    });
+
+    var resets = 0;
+    final api = fakeApi({
+      'POST /auth/demo/reset': (_) {
+        resets++;
+        return {'success': true};
+      },
+    });
+    final db = await _pumpShell(
+      tester,
+      const Size(400, 900),
+      apiClient: api,
+      prefs: const {'college.snapshot': '{"subjects":[]}'},
+      user: const {'id': 'd1', 'name': 'Demo Student', 'email': null, 'is_demo': true},
+      seed: (db) => db.into(db.tasks).insert(TasksCompanion.insert(
+        id: 't1',
+        userId: 'd1',
+        title: 'Sample task',
+        updatedAt: BigInt.one,
+        // Not uploaded yet: without a local wipe it would come back after the reset.
+        syncStatus: const Value('pending_create'),
+      )),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Данные примерные'), findsOneWidget);
+
+    await tester.tap(find.text('Ещё'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Профиль и настройки'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const ValueKey('demo_clear')));
+    await tester.tap(find.byKey(const ValueKey('demo_clear')));
+    await tester.pumpAndSettle();
+    // The dialog says that everything goes, the user's own additions too.
+    expect(find.textContaining('и то, что вы добавили сами'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('demo_clear_confirm')));
+    await tester.pumpAndSettle();
+    for (var i = 0; i < 8; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pump();
+    }
+
+    expect(resets, 1);
+    expect(find.text('Демо-аккаунт очищен'), findsOneWidget);
+    expect((await tester.runAsync(() => db.select(db.tasks).get()))!, isEmpty);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString('college.snapshot'), isNull);
+    expect(prefs.getBool('demo.cleared'), isTrue);
+
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Главная'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Данные примерные'), findsNothing);
+    expect(find.textContaining('Примеры удалены'), findsOneWidget);
     await _dispose(tester, db);
   });
 

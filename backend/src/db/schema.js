@@ -25,6 +25,13 @@ export const LMS_COURSE_SOURCES = ['lms', 'manual'];
 export const LMS_CLASSIFICATIONS = ['inprogress', 'past', 'future'];
 export const LMS_EVENT_TYPES = ['deadline', 'class', 'other'];
 export const LMS_MATERIAL_TYPES = ['file', 'folder', 'url', 'page', 'other'];
+export const PROJECT_CARD_STATUSES = ['todo', 'in_progress', 'review', 'done'];
+
+/**
+ * Synced tables shared by a group: every group member reads them, project members write
+ * them. Ownership is checked per project (see sync.service.js), not by `user_id`.
+ */
+export const SHARED_SYNC_TABLES = ['projects', 'project_cards'];
 
 export const SYNC_TABLES = {
   subjects: {
@@ -148,10 +155,51 @@ export const SYNC_TABLES = {
       return null;
     },
   },
+  projects: {
+    columns: ['id', 'group_id', 'title', 'description', 'due_date', 'member_ids_json', 'is_deleted', 'updated_at'],
+    booleans: ['is_deleted'],
+    validate(r) {
+      if (!isUuid(r.group_id)) return 'group_id must be a UUID';
+      if (!isNonEmptyString(r.title, 160)) return 'title is required (<=160 chars)';
+      if (!nullableStr(20_000)(r.description)) return 'description too long';
+      if (!nullableEpoch(r.due_date)) return 'due_date must be epoch ms';
+      if (typeof r.member_ids_json !== 'string' || r.member_ids_json.length > 20_000) return 'member_ids_json must be a string';
+      return null;
+    },
+  },
+  project_cards: {
+    columns: [
+      'id', 'project_id', 'title', 'description', 'status', 'assignee_id', 'due_date', 'position', 'completed_at',
+      'is_deleted', 'updated_at',
+    ],
+    booleans: ['is_deleted'],
+    validate(r) {
+      if (!isUuid(r.project_id)) return 'project_id must be a UUID';
+      if (!isNonEmptyString(r.title, 255)) return 'title is required (<=255 chars)';
+      if (!nullableStr(20_000)(r.description)) return 'description too long';
+      if (!PROJECT_CARD_STATUSES.includes(r.status ?? 'todo')) return `status must be one of ${PROJECT_CARD_STATUSES.join(', ')}`;
+      if (!nullableUuid(r.assignee_id)) return 'assignee_id must be a UUID';
+      if (!nullableEpoch(r.due_date) || !nullableEpoch(r.completed_at)) return 'due_date/completed_at must be epoch ms';
+      if (!(r.position == null || Number.isInteger(r.position))) return 'position must be an integer';
+      return null;
+    },
+  },
 };
 
 /** Order matters: parents first so FK checks pass inside one transaction. */
-export const SYNC_ORDER = ['subjects', 'lessons', 'tasks', 'subtasks', 'lms_courses', 'lms_events', 'lms_materials'];
+export const SYNC_ORDER = [
+  'subjects', 'lessons', 'tasks', 'subtasks', 'lms_courses', 'lms_events', 'lms_materials', 'projects', 'project_cards',
+];
+
+/** Member ids of a project row: `[]` when the stored JSON is not an array of strings. */
+export function projectMemberIds(json) {
+  try {
+    const list = typeof json === 'string' ? JSON.parse(json) : json;
+    return Array.isArray(list) && list.every((v) => typeof v === 'string') ? list : [];
+  } catch {
+    return [];
+  }
+}
 
 export function normalizeRow(table, row) {
   if (!row) return row;
@@ -162,10 +210,16 @@ export function normalizeRow(table, row) {
   return out;
 }
 
+/** Skill tags of a user row: `[]` when nothing (or something unreadable) is stored. */
+export function userSkills(json) {
+  return projectMemberIds(json);
+}
+
 export function normalizeUser(row) {
   if (!row) return null;
   // Credentials never leave the server (SmartNation ones are stored encrypted).
-  const { password_hash: _hash, sn_credentials_enc: _snCredentials, ...rest } = row;
+  const { password_hash: _hash, sn_credentials_enc: _snCredentials, skills_json: skillsJson, ...rest } = row;
+  rest.skills = userSkills(skillsJson);
   if ('is_blocked' in rest) rest.is_blocked = toBool(rest.is_blocked);
   if ('is_demo' in rest) rest.is_demo = toBool(rest.is_demo);
   return rest;

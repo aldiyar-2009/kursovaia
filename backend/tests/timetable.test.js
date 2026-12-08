@@ -1,7 +1,12 @@
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { app, db, request, resetDb } from './helpers.js';
-import { importAll, importIfEmpty, normGroup, parseAll, parseTimeRange } from '../src/services/timetable.service.js';
+import {
+  importAll, importIfChanged, importIfEmpty, normGroup, parseAll, parseTimeRange, TIMETABLE_DIR,
+} from '../src/services/timetable.service.js';
 
 describe('college timetable import from Excel', () => {
   let rows;
@@ -36,10 +41,37 @@ describe('college timetable import from Excel', () => {
     assert.deepEqual([zero.start_time, zero.end_time], ['11:40', '13:15']);
   });
 
-  test('3rd year has two periods: theory and production practice', () => {
+  test('3rd year: theory, production training and the 2nd semester theory', () => {
     const own = rows.filter((r) => r.group_name === 'ПО2406');
     const periods = [...new Set(own.map((r) => `${r.valid_from}..${r.valid_to}`))].sort();
-    assert.deepEqual(periods, ['2026-09-01..2026-10-12', '2026-10-13..2026-11-09']);
+    // II семестр III курса: 22.12.2026–26.04.2027, производственное обучение с 02.02.2027.
+    assert.deepEqual(periods, ['2026-09-01..2026-10-12', '2026-10-13..2026-11-09', '2026-12-22..2027-02-01']);
+  });
+
+  test('2nd semester of the 3rd year: every group of the sheet, regular pairs', () => {
+    const s2 = rows.filter((r) => r.valid_from === '2026-12-22' && !/факульт/i.test(r.subject));
+    const groups = [...new Set(s2.map((r) => r.group_name))].sort();
+    assert.deepEqual(groups, ['БҚ2404', 'БҚ2405', 'БҚ2409', 'ПО2401', 'ПО2402', 'ПО2403', 'ПО2406', 'ПО2407', 'ПО2408', 'ПО2410']);
+    for (const g of groups) assert.equal(s2.filter((r) => r.group_name === g).length, 18, g);
+    const mon1 = s2.find((r) => r.group_name === 'ПО2403' && r.day_of_week === 1 && r.pair_no === 1);
+    assert.equal(mon1.subject, 'Разработка мобильных приложений');
+    assert.deepEqual([mon1.start_time, mon1.end_time, mon1.room], ['08:00', '09:35', 'С1.3.243']);
+    assert.equal(mon1.valid_to, '2027-02-01');
+  });
+
+  test('electives: blocks stacked under each other, the last one without its own header', () => {
+    const el = rows.filter((r) => /факульт/i.test(r.subject));
+    const of = (g) => el.filter((r) => r.group_name === g).map((r) => [r.day_of_week, r.pair_no, r.start_time, r.end_time]);
+    assert.deepEqual(of('ПО2406'), [[1, 4, '13:30', '15:00'], [2, 4, '13:30', '15:00']]);
+    // Afternoon groups: pair «0» with the time written in the cell.
+    assert.deepEqual(of('ПО2401'), [[1, 0, '13:30', '15:00'], [5, 0, '13:30', '15:00']]);
+    assert.deepEqual(of('БҚ2405'), [[1, 0, '11:40', '13:15'], [5, 0, '11:40', '13:15']]);
+    assert.deepEqual(of('ПО2511'), [[3, 0, '13:30', '15:00'], [4, 0, '13:30', '15:00']]);
+    const one = el.find((r) => r.group_name === 'ПО2511');
+    assert.equal(one.teacher, 'Мухамеджанқызы М.');
+    assert.equal(one.room, null);
+    assert.equal(one.valid_from, '2026-12-22');
+    assert.equal(new Set(el.map((r) => r.group_name)).size, 11);
   });
 });
 
@@ -48,7 +80,6 @@ describe('GET /api/timetable', () => {
     await resetDb();
     await importIfEmpty(db);
   });
-  after(() => db.destroy());
 
   test('importIfEmpty does nothing when lessons exist; importAll replaces them', async () => {
     assert.equal(await importIfEmpty(db), 0);
@@ -83,5 +114,48 @@ describe('GET /api/timetable', () => {
     assert.ok(res.body.groups.includes('ПО2501'));
     assert.ok(res.body.groups.includes('ПО2406'));
     assert.deepEqual(res.body.groups, [...res.body.groups].sort());
+  });
+});
+
+describe('timetable re-import when the files change', () => {
+  let dir;
+  before(async () => {
+    await resetDb();
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'studyplan-tt-'));
+    for (const f of fs.readdirSync(TIMETABLE_DIR)) fs.copyFileSync(path.join(TIMETABLE_DIR, f), path.join(dir, f));
+  });
+  after(async () => {
+    fs.rmSync(dir, { recursive: true, force: true });
+    await db.destroy();
+  });
+
+  const count = async () => Number((await db('timetable_lessons').count({ c: '*' }).first()).c);
+  const manifest = () => JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
+  const writeManifest = (m) => fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(m));
+
+  test('imports into an empty table, then does nothing while the files are the same', async () => {
+    const first = await importIfChanged(db, dir);
+    assert.ok(first > 0);
+    assert.equal(await count(), first);
+    assert.equal(await importIfChanged(db, dir), 0);
+  });
+
+  test('re-imports when a source is added or a period changes', async () => {
+    const m = manifest();
+    const removed = m.sources.pop();
+    writeManifest(m);
+    const fewer = await importIfChanged(db, dir);
+    assert.ok(fewer > 0);
+    assert.equal(await count(), fewer);
+
+    m.sources.push(removed);
+    writeManifest(m);
+    const more = await importIfChanged(db, dir);
+    assert.ok(more > fewer);
+
+    m.sources[0].valid_to = '2026-11-30';
+    writeManifest(m);
+    assert.equal(await importIfChanged(db, dir), more);
+    assert.equal(await importIfChanged(db, dir), 0);
   });
 });

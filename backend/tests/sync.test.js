@@ -230,7 +230,10 @@ describe('POST /api/sync — LMS tables', () => {
     const res = await authed(token).post('/api/sync').send({ last_synced_at: 0 });
     assert.deepEqual(
       Object.keys(res.body.changes),
-      ['subjects', 'lessons', 'tasks', 'subtasks', 'lms_courses', 'lms_events', 'lms_materials'],
+      [
+        'subjects', 'lessons', 'tasks', 'subtasks', 'lms_courses', 'lms_events', 'lms_materials',
+        'projects', 'project_cards',
+      ],
     );
   });
 

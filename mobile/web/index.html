@@ -19,6 +19,14 @@
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
   <meta name="description" content="A new Flutter project.">
+  <!--
+    The campus map uses OpenStreetMap tiles, whose usage policy identifies a web
+    app by its Referer; without one the tiles come back as "403 Access blocked".
+    Other sites get the origin only, never the path. The backend sends the same
+    policy as a header (src/app.js); this tag keeps the map working behind any
+    host that sets "no-referrer".
+  -->
+  <meta name="referrer" content="strict-origin-when-cross-origin">
 
   <!-- iOS meta tags & icons -->
   <meta name="mobile-web-app-capable" content="yes">

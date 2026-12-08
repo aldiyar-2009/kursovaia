@@ -155,6 +155,57 @@ void main() {
     });
   });
 
+  group('finalNeed (one rule for the course card and the analytics)', () {
+    test('never asks for less than the exam pass score', () {
+      // Admission 81: the total reaches 50 with a final of 3.5, but the exam
+      // itself must be passed.
+      final need = finalNeed(const CourseScores(midterm: 80, endterm: 82), 50)!;
+      expect(need.kind, FinalNeedKind.score);
+      expect(need.score, 50);
+      expect(need.provisional, isFalse);
+    });
+
+    test('a higher target needs the weighted score', () {
+      final need = finalNeed(const CourseScores(midterm: 80, endterm: 90), 90)!;
+      expect(need.kind, FinalNeedKind.score);
+      expect(need.score, closeTo(97.5, 1e-9));
+    });
+
+    test('unreachable when even 100 on the final is not enough', () {
+      final need = finalNeed(const CourseScores(midterm: 60, endterm: 60), 90)!;
+      expect(need.kind, FinalNeedKind.unreachable);
+    });
+
+    test('no admission below the threshold', () {
+      final need = finalNeed(const CourseScores(midterm: 40, endterm: 50), 50)!;
+      expect(need.kind, FinalNeedKind.noAdmission);
+    });
+
+    test('with only a midterm the result is provisional, not "unreachable"', () {
+      const onlyMidterm = CourseScores(midterm: 80);
+      final pass = finalNeed(onlyMidterm, 50)!;
+      expect(pass.kind, FinalNeedKind.score);
+      expect(pass.provisional, isTrue);
+      // 90+ is out of reach with admission 80, but an endterm of 100 would
+      // lift the admission to 90: it is not known yet.
+      expect(finalNeed(onlyMidterm, 90)!.kind, FinalNeedKind.pending);
+      // A midterm of 10 cannot be rescued: (10 + 100) / 2 = 55 -> 90+ never.
+      expect(
+        finalNeed(const CourseScores(midterm: 10), 90)!.kind,
+        FinalNeedKind.unreachable,
+      );
+      // Admission may still rise above the threshold.
+      expect(
+        finalNeed(const CourseScores(midterm: 40), 50)!.kind,
+        FinalNeedKind.pending,
+      );
+    });
+
+    test('null without midterm and endterm', () {
+      expect(finalNeed(_total(80), 50), isNull);
+    });
+  });
+
   group('weightedAverage', () {
     test('[(90,5),(60,10)] -> 70.0', () {
       expect(

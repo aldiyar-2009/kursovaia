@@ -13,6 +13,7 @@ import 'package:studyplan/core/utils/due_format.dart';
 import 'package:studyplan/core/utils/uuid_util.dart';
 import 'package:studyplan/core/widgets/ui/app_sheet.dart';
 import 'package:studyplan/core/widgets/ui/app_text_field.dart';
+import 'package:studyplan/core/widgets/ui/confirm_dialog.dart';
 import 'package:studyplan/core/widgets/ui/list_row.dart';
 import 'package:studyplan/core/widgets/ui/segmented_toggle.dart';
 
@@ -342,6 +343,17 @@ class _TaskDetailBottomSheetState extends State<TaskDetailBottomSheet> {
     final l10n = context.l10n;
     final messenger = ScaffoldMessenger.of(context);
     final navigator = Navigator.of(context);
+    // Same rule as lessons, materials, polls and projects: deleting asks first.
+    final ok = await showConfirmDialog(
+      context,
+      title: l10n.tasks_deleteConfirmTitle,
+      message: existing.isGroup
+          ? l10n.tasks_deleteConfirmGroup
+          : l10n.tasks_deleteConfirmOwn,
+      confirmLabel: l10n.common_delete,
+      destructive: true,
+    );
+    if (!ok) return;
     await _taskDao.softDeleteTask(existing.id, DateTime.now().millisecondsSinceEpoch);
     navigator.pop();
     messenger.showSnackBar(SnackBar(content: Text(l10n.tasks_deleted)));

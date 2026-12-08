@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:studyplan/features/events/presentation/events_screen.dart'
+    show localizedTaskContext;
 import 'package:studyplan/core/theme/app_theme.dart';
 import 'package:studyplan/core/theme/theme_ext.dart';
 import 'package:studyplan/core/utils/due_format.dart';
@@ -59,6 +61,9 @@ class TaskRow extends StatelessWidget {
         _PriorityDot(
           color: item.priority == 1 ? p.danger : p.warning,
           label: item.priority == 1 ? l10n.tasks_priorityHigh : l10n.tasks_priorityMedium,
+          text: item.priority == 1
+              ? l10n.tasks_priorityHighShort
+              : l10n.tasks_priorityMediumShort,
         ),
       if (dueText != null)
         Text(
@@ -67,7 +72,7 @@ class TaskRow extends StatelessWidget {
         ),
       if (item.context != null && item.context!.isNotEmpty)
         Text(
-          item.context!,
+          localizedTaskContext(l10n, item.context)!,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: metaStyle,
@@ -178,7 +183,14 @@ class _PriorityDot extends StatelessWidget {
   final Color color;
   final String label;
 
-  const _PriorityDot({required this.color, required this.label});
+  /// Short word next to the dot, so the colour is not the only hint.
+  final String text;
+
+  const _PriorityDot({
+    required this.color,
+    required this.label,
+    required this.text,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -186,10 +198,22 @@ class _PriorityDot extends StatelessWidget {
       label: label,
       child: Tooltip(
         message: label,
-        child: Container(
-          width: 6,
-          height: 6,
-          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 6,
+              height: 6,
+              decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+            ),
+            const SizedBox(width: 4),
+            ExcludeSemantics(
+              child: Text(
+                text,
+                style: context.text.bodySmall!.copyWith(color: color),
+              ),
+            ),
+          ],
         ),
       ),
     );

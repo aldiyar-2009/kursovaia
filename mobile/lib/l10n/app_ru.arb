@@ -86,7 +86,7 @@
   "grades_midterm": "Register Midterm",
   "grades_endterm": "Register Endterm",
   "grades_admission": "Рейтинг допуска",
-  "grades_admissionShort": "допуск",
+  "grades_admissionShort": "рейтинг допуска",
   "grades_finalExam": "Финальный экзамен",
   "grades_total": "Итог",
   "grades_edit": "Изменить",
@@ -365,7 +365,7 @@
   "lms_errorTitle": "Не удалось загрузить данные",
   "lms_errorTimeout": "LMS не ответила за 60 секунд. Проверьте соединение и повторите — вход сохранён, вводить пароль снова не нужно.",
   "lms_errorGeneric": "Импорт прервался. Повторите попытку — вход сохранён, вводить пароль снова не нужно.",
-  "map_offlineNote": "Карта недоступна без интернета",
+  "map_offlineNote": "Не удалось загрузить карту",
   "@map_offlineNote": {
     "description": "Shown over the campus map when tiles fail to load"
   },
@@ -454,7 +454,7 @@
   "profile_server": "Сервер",
   "profile_logout": "Выйти",
   "profile_logoutTitle": "Выйти из аккаунта?",
-  "profile_logoutMessage": "Данные на этом устройстве сохранятся.",
+  "profile_logoutMessage": "Данные будут удалены с этого устройства. Всё, что уже синхронизировано, останется в аккаунте и вернётся после входа.",
   "profile_serverTitle": "Сервер",
   "profile_serverMessage": "Адрес API, с которым приложение синхронизирует данные.",
   "profile_serverUrlLabel": "Адрес API",
@@ -611,6 +611,11 @@
   "schedule_cal12Desc": "Отдых до начала 2027/2028 учебного года.",
   "tasks_title": "Задания",
   "tasks_newTask": "Новое задание",
+  "tasks_search": "Поиск",
+  "tasks_searchClose": "Закрыть поиск",
+  "tasks_searchHint": "Название или предмет",
+  "tasks_searchEmptyTitle": "Ничего не найдено",
+  "tasks_searchEmptyMessage": "Измените запрос или выберите другой фильтр.",
   "tasks_filterAll": "Все",
   "tasks_filterMine": "Мои",
   "tasks_filterGroup": "Группа",
@@ -719,14 +724,14 @@
   "guest_requiredMessage": "Группа и общие материалы хранятся на сервере. Войдите или откройте демо-режим.",
   "guest_profileRow": "Войти или зарегистрироваться",
   "guest_demoFailed": "Не удалось открыть демо-режим. Проверьте адрес сервера.",
-  "demo_bannerMessage": "Данные примерные: их можно удалить в профиле или добавить свои.",
+  "demo_bannerMessage": "Данные примерные. Можно добавлять свои, а в профиле — очистить аккаунт целиком.",
   "demo_section": "Демо-аккаунт",
-  "demo_clear": "Очистить демо-данные",
-  "demo_clearHint": "Удалить примерные данные и продолжить с пустым аккаунтом",
-  "demo_clearTitle": "Очистить демо-данные?",
-  "demo_clearMessage": "Расписание, задания, оценки и материалы демо-аккаунта будут удалены.",
+  "demo_clear": "Очистить демо-аккаунт",
+  "demo_clearHint": "Удалить всё содержимое — примеры и то, что вы добавили, — и продолжить с пустым аккаунтом",
+  "demo_clearTitle": "Очистить демо-аккаунт?",
+  "demo_clearMessage": "Будет удалено всё, что есть в этом аккаунте: расписание, задания, оценки, материалы, опросы и проекты — и примеры, и то, что вы добавили сами. Отменить это нельзя.",
   "demo_clearConfirm": "Очистить",
-  "demo_cleared": "Демо-данные удалены",
+  "demo_cleared": "Демо-аккаунт очищен",
   "demo_clearFailed": "Не удалось очистить данные. Проверьте подключение к серверу.",
   "demo_exit": "Выйти из демо-режима",
   "auth_tryDemo": "Попробовать демо-режим",
@@ -819,7 +824,7 @@
     }
   },
   "analytics_finalPlan": "Сколько нужно на финале",
-  "analytics_finalPlanHint": "Балл финального экзамена, чтобы итог стал 50, 80 или 90",
+  "analytics_finalPlanHint": "Минимальный балл финального экзамена, чтобы сдать курс и чтобы итог стал 80 или 90. Меньше 50 не бывает: сам экзамен тоже нужно сдать. Считается так же, как в карточке курса.",
   "analytics_reached": "уже есть",
   "analytics_unreachable": "недостижимо",
   "college_refresh": "Обновить из SmartNation",
@@ -962,7 +967,7 @@
   "exchange_title": "Обмен расписанием",
   "exchange_export": "Экспорт",
   "exchange_import": "Импорт",
-  "exchange_exportHint": "Ваши предметы и пары в формате JSON. Отправьте файл одногруппнику — он импортирует расписание у себя.",
+  "exchange_exportHint": "Скопируйте расписание или поделитесь им с одногруппником — он вставит полученный текст на вкладке «Импорт» у себя.",
   "exchange_copy": "Скопировать",
   "exchange_share": "Поделиться",
   "exchange_copied": "Скопировано",
@@ -986,5 +991,618 @@
     }
   },
   "exchange_invalid": "Это не похоже на файл расписания StudyPlan",
-  "exchange_empty": "Пока нечего экспортировать: добавьте пары в расписание"
+  "exchange_empty": "Пока нечего экспортировать: добавьте пары в расписание",
+  "group_toolsSection": "Совместная работа",
+  "group_polls": "Опросы",
+  "group_projects": "Проекты",
+  "group_freeTime": "Общее время",
+  "group_teams": "Команды",
+  "polls_title": "Опросы",
+  "polls_create": "Создать опрос",
+  "polls_emptyTitle": "Опросов пока нет",
+  "polls_emptyMessage": "Спросите группу о времени консультации, теме или дате: каждый ответит в одно касание.",
+  "polls_offlineCached": "Нет связи. Показан сохранённый список.",
+  "polls_statusOpen": "Открыт",
+  "polls_statusClosed": "Закрыт",
+  "polls_statusVoted": "Вы ответили",
+  "polls_anonymousTag": "анонимный",
+  "polls_multipleTag": "несколько ответов",
+  "polls_until": "до {date}",
+  "@polls_until": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "polls_votedOf": "проголосовали {voted} из {total}",
+  "@polls_votedOf": {
+    "placeholders": {
+      "voted": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "polls_sheetTitle": "Опрос",
+  "polls_vote": "Проголосовать",
+  "polls_changeVote": "Изменить голос",
+  "polls_resultsHidden": "Результаты появятся после вашего голоса.",
+  "polls_anonymousHint": "Одногруппники не видят, кто как проголосовал.",
+  "polls_close": "Закрыть опрос",
+  "polls_deleteConfirmTitle": "Удалить опрос?",
+  "polls_deleteConfirmMessage": "Опрос и все голоса исчезнут у всей группы.",
+  "polls_createTitle": "Новый опрос",
+  "polls_createSubmit": "Создать",
+  "polls_questionLabel": "Вопрос",
+  "polls_optionLabel": "Вариант {n}",
+  "@polls_optionLabel": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "polls_removeOption": "Убрать вариант",
+  "polls_addOption": "Добавить вариант",
+  "polls_anonymousSwitch": "Анонимный опрос",
+  "polls_multipleSwitch": "Можно выбрать несколько",
+  "polls_deadlineLabel": "Срок голосования",
+  "polls_deadlineNone": "Без срока",
+  "polls_deadlineDays": "{days, plural, one{{days} день} few{{days} дня} many{{days} дней} other{{days} дня}}",
+  "@polls_deadlineDays": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "polls_errorOffline": "Нет связи с сервером. Голосовать и создавать опросы можно только онлайн.",
+  "polls_errorClosed": "Опрос уже закрыт",
+  "polls_errorForbidden": "Это может сделать только автор опроса",
+  "polls_errorGeneric": "Не получилось. Попробуйте ещё раз.",
+  "projects_title": "Проекты",
+  "projects_create": "Новый проект",
+  "projects_emptyTitle": "Проектов пока нет",
+  "projects_emptyMessage": "Создайте проект, чтобы разбить работу на карточки и видеть, кто что делает.",
+  "projects_progress": "сделано {done} из {total}",
+  "@projects_progress": {
+    "placeholders": {
+      "done": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "projects_noCards": "карточек нет",
+  "projects_myCards": "Мои карточки",
+  "projects_all": "Все проекты",
+  "projects_formTitleEdit": "Проект",
+  "projects_nameLabel": "Название",
+  "projects_descriptionLabel": "Описание",
+  "projects_membersLabel": "Участники проекта",
+  "projects_membersRequired": "Выберите хотя бы одного участника",
+  "projects_dueLabel": "Срок",
+  "projects_dueNone": "Не задан",
+  "projects_dueClear": "Убрать срок",
+  "projects_dueUntil": "до {date}",
+  "@projects_dueUntil": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "projects_tabBoard": "Доска",
+  "projects_tabContribution": "Вклад",
+  "projects_statusTodo": "К выполнению",
+  "projects_statusInProgress": "В работе",
+  "projects_statusReview": "Проверка",
+  "projects_statusDone": "Готово",
+  "projects_statusWithCount": "{status} · {count}",
+  "@projects_statusWithCount": {
+    "placeholders": {
+      "status": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "projects_columnEmpty": "Здесь пусто",
+  "projects_addCard": "Добавить карточку",
+  "projects_cardTitleNew": "Новая карточка",
+  "projects_cardTitleEdit": "Карточка",
+  "projects_cardNameLabel": "Что нужно сделать",
+  "projects_assigneeLabel": "Исполнитель",
+  "projects_unassigned": "Не назначен",
+  "projects_statusLabel": "Статус",
+  "projects_deleteCard": "Удалить карточку",
+  "projects_edit": "Изменить проект",
+  "projects_delete": "Удалить проект",
+  "projects_deleteConfirmTitle": "Удалить проект?",
+  "projects_deleteConfirmMessage": "Проект и все его карточки исчезнут у всей группы.",
+  "projects_readOnly": "Вы не участник проекта: доска доступна только для просмотра.",
+  "projects_notFound": "Проект удалён",
+  "projects_overdue": "просрочено: {count}",
+  "@projects_overdue": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "projects_contributionEmpty": "Нет назначенных карточек",
+  "projects_formerMember": "Бывший участник",
+  "freeTime_title": "Общее свободное время",
+  "freeTime_intro": "Найдём окна, когда ни у кого из выбранных нет пар. Чужое расписание при этом не показывается.",
+  "freeTime_tooFew": "Поиск общего времени работает в группе от трёх человек: иначе по результату можно было бы узнать чужое расписание.",
+  "freeTime_membersLabel": "Кто участвует",
+  "freeTime_minMembers": "Выберите хотя бы двух одногруппников",
+  "freeTime_weekLabel": "Когда",
+  "freeTime_thisWeek": "Ближайшие 7 дней",
+  "freeTime_nextWeek": "Через неделю",
+  "freeTime_durationLabel": "Длительность встречи",
+  "freeTime_durationMin": "{min} мин",
+  "@freeTime_durationMin": {
+    "placeholders": {
+      "min": {
+        "type": "int"
+      }
+    }
+  },
+  "freeTime_find": "Найти время",
+  "freeTime_allFree": "Свободны все {count}",
+  "@freeTime_allFree": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "freeTime_partFree": "Свободны {free} из {total}",
+  "@freeTime_partFree": {
+    "placeholders": {
+      "free": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "freeTime_noSlots": "Общих окон не нашлось. Попробуйте другую неделю или меньшую длительность.",
+  "freeTime_partialNotice": "Окон, когда свободны все, нет. Показаны лучшие варианты.",
+  "freeTime_withoutSchedule": "Нет расписания в приложении: {names}. Для них результат неточен.",
+  "@freeTime_withoutSchedule": {
+    "placeholders": {
+      "names": {
+        "type": "String"
+      }
+    }
+  },
+  "freeTime_toPoll": "Вынести на голосование ({count})",
+  "@freeTime_toPoll": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "freeTime_selectHint": "Нажмите на окно, чтобы выбрать время встречи: его можно добавить в опрос (от 2 до 5 вариантов) или опубликовать как групповую задачу.",
+  "freeTime_createTask": "Создать групповую задачу",
+  "freeTime_taskTitle": "Встреча группы",
+  "freeTime_taskCreated": "Групповая задача создана",
+  "freeTime_pollQuestion": "Когда встречаемся?",
+  "freeTime_pollCreated": "Опрос создан",
+  "freeTime_errorOffline": "Нет связи с сервером. Общее время считается только онлайн.",
+  "freeTime_errorGeneric": "Не удалось найти время. Попробуйте ещё раз.",
+  "teams_title": "Подбор команд",
+  "teams_intro": "Разделим группу так, чтобы в каждой команде были разные навыки и совпадало свободное время. Навыки берутся из профилей.",
+  "teams_sizeLabel": "Человек в команде",
+  "teams_suggest": "Подобрать команды",
+  "teams_shuffle": "Перемешать",
+  "teams_createProjects": "Создать проекты",
+  "teams_teamName": "Команда {n}",
+  "@teams_teamName": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "teams_sharedHours": "Общее свободное время: {hours} ч в неделю",
+  "@teams_sharedHours": {
+    "placeholders": {
+      "hours": {
+        "type": "int"
+      }
+    }
+  },
+  "teams_noSkills": "Навыки не указаны",
+  "teams_tooFew": "Чтобы подобрать команды, в группе должно быть хотя бы три человека.",
+  "teams_projectsCreated": "Создано проектов: {count}",
+  "@teams_projectsCreated": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "teams_errorOffline": "Нет связи с сервером. Команды подбираются только онлайн.",
+  "teams_errorInvalid": "Для такого размера команд в группе слишком мало людей.",
+  "teams_errorGeneric": "Не удалось подобрать команды. Попробуйте ещё раз.",
+  "profile_skills": "Навыки",
+  "profile_skillsEmpty": "Не указаны",
+  "profile_skillsTitle": "Мои навыки",
+  "profile_skillsHint": "Например: Flutter, SQL, дизайн. По ним подбираются команды для проектов.",
+  "profile_skillsAddLabel": "Новый навык",
+  "profile_skillsAdd": "Добавить",
+  "profile_skillsLimit": "Не больше {max} навыков",
+  "@profile_skillsLimit": {
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "profile_skillsRemove": "Убрать «{skill}»",
+  "@profile_skillsRemove": {
+    "placeholders": {
+      "skill": {
+        "type": "String"
+      }
+    }
+  },
+  "profile_skillsSaveFailed": "Не удалось сохранить навыки",
+  "freeTime_tooFewSchedules": "Расписание в приложении должно быть хотя бы у двух одногруппников из выбранных, иначе результат раскрыл бы чужое расписание. Попросите группу заполнить расписание.",
+  "map_offlineHint": "Проверьте подключение к интернету. Корпуса отмечены точками, их описания — ниже.",
+  "projects_readOnlyCreator": "Вы создали этот проект, но не входите в команду, поэтому доска только для просмотра. Пока в проекте нет карточек, его можно удалить через меню «⋯».",
+  "projects_movedTo": "Перенесено в «{status}»",
+  "@projects_movedTo": {
+    "placeholders": {
+      "status": {
+        "type": "String"
+      }
+    }
+  },
+  "projects_showColumn": "Показать",
+  "projects_moveCard": "Перенести в другую колонку",
+  "projects_deleteCardTitle": "Удалить карточку?",
+  "projects_deleteCardMessage": "Карточка исчезнет у всех участников группы.",
+  "projects_leaveWarning": "Вы снимаете с проекта себя: после сохранения вы не сможете его менять.",
+  "projects_leaveConfirmTitle": "Выйти из проекта?",
+  "projects_leaveConfirmMessage": "Вы потеряете право менять проект и его карточки, а назначенные вам карточки останутся без исполнителя. Вернуть вас сможет только другой участник проекта.",
+  "projects_leaveConfirm": "Выйти и сохранить",
+  "teams_sizeUneven": "Поровну по {size} группа не делится, поэтому людей распределили равномерно: {sizes}.",
+  "@teams_sizeUneven": {
+    "placeholders": {
+      "size": {
+        "type": "int"
+      },
+      "sizes": {
+        "type": "String"
+      }
+    }
+  },
+  "teams_shuffleSame": "Перемешивание дало тот же состав: для такой группы других равноценных вариантов не нашлось.",
+  "teams_confirmTitle": "Создать проекты для команд?",
+  "teams_confirmMessage": "Проекты сразу увидит вся группа. Менять проект и его карточки смогут только участники команды. Пока в проекте нет карточек, вы сможете удалить его, даже если не входите в команду.",
+  "teams_confirmCreate": "Создать проекты ({count})",
+  "@teams_confirmCreate": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "teams_projectNameLabel": "Название проекта команды {n}",
+  "@teams_projectNameLabel": {
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "teams_nameTaken": "Проект с таким названием уже есть в группе",
+  "freeTime_membersHint": "Нажмите на имя, чтобы убрать или вернуть человека. Вы участвуете всегда.",
+  "freeTime_openPolls": "Открыть опросы",
+  "freeTime_markInPoll": "В опрос: {times}",
+  "@freeTime_markInPoll": {
+    "placeholders": {
+      "times": {
+        "type": "String"
+      }
+    }
+  },
+  "freeTime_markTask": "Задача создана: {times}",
+  "@freeTime_markTask": {
+    "placeholders": {
+      "times": {
+        "type": "String"
+      }
+    }
+  },
+  "freeTime_pollOptions": "Варианты для опроса",
+  "freeTime_removeOption": "Убрать вариант",
+  "freeTime_addToPoll": "Добавить в варианты опроса",
+  "freeTime_removeFromPoll": "Убрать из вариантов опроса",
+  "freeTime_pollFull": "В опросе уже {max} вариантов — больше добавить нельзя.",
+  "@freeTime_pollFull": {
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "freeTime_windowLine": "Свободное окно: {window}",
+  "@freeTime_windowLine": {
+    "placeholders": {
+      "window": {
+        "type": "String"
+      }
+    }
+  },
+  "freeTime_startLabel": "Начало встречи ({min} мин)",
+  "@freeTime_startLabel": {
+    "placeholders": {
+      "min": {
+        "type": "int"
+      }
+    }
+  },
+  "freeTime_meetingLine": "Встреча: {time}",
+  "@freeTime_meetingLine": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "freeTime_taskTitleLabel": "Название задачи",
+  "freeTime_taskNotice": "Задача появится у всех участников группы. Срок — {when}.",
+  "@freeTime_taskNotice": {
+    "placeholders": {
+      "when": {
+        "type": "String"
+      }
+    }
+  },
+  "freeTime_taskPublish": "Опубликовать задачу группе",
+  "freeTime_backToTime": "Назад к выбору времени",
+  "freeTime_taskExists": "Групповая задача на это время уже создана.",
+  "demo_bannerCleared": "Примеры удалены: здесь только то, что вы добавите сами. Аккаунт остаётся демонстрационным.",
+  "grades_needNoAdmission": "нет допуска",
+  "grades_needPending": "пока неизвестно",
+  "grades_needProvisional": "Расчёт предварительный: выставлен только один из двух рубежных контролей (Midterm и Endterm), поэтому рейтинг допуска ещё изменится.",
+  "grades_summaryPartial": "по {counted} из {total} курсов",
+  "@grades_summaryPartial": {
+    "placeholders": {
+      "counted": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "analytics_planPass": "Сдать: {need}",
+  "@analytics_planPass": {
+    "placeholders": {
+      "need": {
+        "type": "String"
+      }
+    }
+  },
+  "analytics_planTarget": "на {score}+: {need}",
+  "@analytics_planTarget": {
+    "placeholders": {
+      "score": {
+        "type": "String"
+      },
+      "need": {
+        "type": "String"
+      }
+    }
+  },
+  "tasks_lmsInfo": "Это дедлайн из LMS: ссылки на него нет, поэтому открыть или изменить его здесь нельзя. Отметить выполненным можно кружком слева.",
+  "tasks_emptyMessageCollege": "Создайте задание — оно появится здесь. Задания из SmartNation — под фильтром «Колледж».",
+  "tasks_deleteConfirmTitle": "Удалить задание?",
+  "tasks_deleteConfirmOwn": "Задание и его подзадачи будут удалены.",
+  "tasks_deleteConfirmGroup": "Это групповое задание: оно исчезнет у всех участников группы.",
+  "group_materialsDownloadStarted": "Файл скачивается — смотрите загрузки браузера",
+  "group_materialsLmsNoLink": "У этого материала нет ссылки — откройте курс в LMS",
+  "group_pollsHint": "Быстро спросить группу и увидеть ответы",
+  "group_projectsHint": "Доски с карточками: кто что делает и к какому сроку",
+  "group_freeTimeHint": "Найти время для встречи, когда ни у кого нет пар",
+  "group_teamsHint": "Разделить группу на команды по навыкам и свободному времени",
+  "polls_closeConfirmTitle": "Закрыть опрос?",
+  "polls_closeConfirmMessage": "Голосовать больше будет нельзя, а открыть опрос снова не получится. Результаты останутся видны группе.",
+  "polls_changeVoteHint": "Чтобы изменить голос, выберите другой вариант.",
+  "polls_duplicateOptions": "Варианты не должны повторяться",
+  "exchange_ready": "Расписание готово к отправке: пар — {count}",
+  "@exchange_ready": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "exchange_showCode": "Показать код расписания",
+  "exchange_hideCode": "Скрыть код",
+  "profile_skillsMaxLength": "Название навыка — до {max} символов",
+  "@profile_skillsMaxLength": {
+    "placeholders": {
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "profile_skillsSaved": "Навыки сохранены",
+  "events_taskTag": "Событие",
+  "schedule_endedTitle": "Расписание закончилось {date}",
+  "@schedule_endedTitle": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "schedule_endedMessage": "После этой даты пар в расписании нет.",
+  "schedule_endedCollege": "Новое расписание группы ещё не загружено на сервер. Когда оно появится, выберите «Обновить расписание группы» в меню.",
+  "schedule_showLastWeek": "Показать последнюю неделю с парами",
+  "schedule_notStartedTitle": "Расписание начнётся {date}",
+  "@schedule_notStartedTitle": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "schedule_notStartedMessage": "До этой даты пар в расписании нет.",
+  "schedule_showFirstWeek": "Показать первую неделю с парами",
+  "schedule_lessonSaved": "Пара сохранена",
+  "college_timetableExpired": "Расписание группы {group} действовало до {date}. Новое ещё не загружено на сервер",
+  "@college_timetableExpired": {
+    "placeholders": {
+      "group": {
+        "type": "String"
+      },
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "college_timetableUpcoming": "Расписание группы {group} загружено: {count} пар. Начнёт действовать {date}",
+  "@college_timetableUpcoming": {
+    "placeholders": {
+      "group": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      },
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "home_collegeGrades": "Оценки колледжа",
+  "home_collegeAssignments": "Задания колледжа",
+  "college_absencesCount": "пропусков: {count}",
+  "@college_absencesCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "college_noMarksYet": "оценок пока нет",
+  "college_refreshing": "Обновляем данные из SmartNation…",
+  "college_refreshDone": "Данные из SmartNation обновлены",
+  "college_refreshRecent": "Данные уже свежие: SmartNation опрашивается не чаще раза в минуту",
+  "college_refreshFailed": "Не удалось обновить: нет связи с сервером или SmartNation недоступен",
+  "college_demoClearedTitle": "Демо-данные удалены",
+  "college_demoClearedMessage": "В очищенном демо-аккаунте оценок и заданий колледжа нет. Чтобы видеть свои, войдите через SmartNation.",
+  "demo_exitMessage": "Демо-аккаунт останется на сервере, но вернуться в него с этого устройства не получится. Данные демо на устройстве будут удалены.",
+  "demo_exitTitle": "Выйти из демо-режима?",
+  "teams_sizeDecrease": "Уменьшить размер команды",
+  "teams_sizeIncrease": "Увеличить размер команды",
+  "college_calTitle": "График учебного процесса 2026–2027",
+  "college_calGroupTrack": "Группа {group} · {track}",
+  "@college_calGroupTrack": {
+    "placeholders": {
+      "group": {
+        "type": "String"
+      },
+      "track": {
+        "type": "String"
+      }
+    }
+  },
+  "college_calChoose": "Группа не определена. Выберите раздел графика",
+  "college_calChooseUnknown": "Группы {group} нет в графике. Выберите раздел графика",
+  "@college_calChooseUnknown": {
+    "placeholders": {
+      "group": {
+        "type": "String"
+      }
+    }
+  },
+  "college_calTrackFirst": "I курс",
+  "college_calTrackGrade11": "БҚ2611, БҚ2612, ПО2613, ПО2614 (на базе 11 класса)",
+  "college_calTrackSecond": "II курс",
+  "college_calTrackThird": "III курс, ПО2511",
+  "college_calSemester1": "I семестр",
+  "college_calSemester2": "II семестр",
+  "college_calMidterm1": "1 рубежная неделя",
+  "college_calMidterm2": "2 рубежная неделя",
+  "college_calMidterm3": "3 рубежная неделя",
+  "college_calCreditWeek": "Зачетная неделя",
+  "college_calHolidaysPeriod": "Каникулы",
+  "college_calExamSession": "Экзаменационная сессия",
+  "college_calProductionTraining": "Производственное обучение",
+  "college_calIntroPractice": "Учебная (ознакомительная) практика",
+  "college_calProductionPractice": "Производственная практика",
+  "college_calPreDiplomaPractice": "Преддипломная практика",
+  "college_calDiplomaDesign": "Дипломное проектирование",
+  "college_calDiplomaDefence": "Защита дипломных проектов",
+  "college_calNote": "Рубежные оценки по специальным дисциплинам выставляются по результатам обучения (РО) по каждой дисциплине в соответствии РУП",
+  "college_calHolidays": "Праздничные дни 2026–2027",
+  "college_calHolidaysNote": "В случае совпадения с выходными возможен перенос.",
+  "college_calTentative": "предположительно",
+  "college_calHoliday1": "День Республики",
+  "college_calHoliday2": "День Независимости",
+  "college_calHoliday3": "Новый год",
+  "college_calHoliday4": "Рождество",
+  "college_calHoliday5": "Международный женский день",
+  "college_calHoliday6": "День Конституции",
+  "college_calHoliday7": "Наурыз мейрамы",
+  "college_calHoliday8": "Праздник единства народа Казахстана",
+  "college_calHoliday9": "День защитника Отечества",
+  "college_calHoliday10": "День Победы",
+  "college_calHoliday11": "Курбан айт",
+  "college_calHoliday12": "День Столицы",
+  "college_calUntil": "{period} до {date}",
+  "@college_calUntil": {
+    "placeholders": {
+      "period": {
+        "type": "String"
+      },
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "college_calByGraph": "По графику учебного процесса: {range}.",
+  "@college_calByGraph": {
+    "placeholders": {
+      "range": {
+        "type": "String"
+      }
+    }
+  },
+  "college_calUnpublished": "Расписание на этот период не опубликовано.",
+  "college_calHomeHint": "По графику учебного процесса",
+  "college_timetableLoadedGap": "Расписание группы {group} загружено: {count} пар. {period} (по графику учебного процесса)",
+  "@college_timetableLoadedGap": {
+    "placeholders": {
+      "group": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      },
+      "period": {
+        "type": "String"
+      }
+    }
+  },
+  "map_roomsTitle": "Карта аудиторий (поэтажные планы)",
+  "map_roomsHint": "Сторонний сайт, откроется в браузере"
 }

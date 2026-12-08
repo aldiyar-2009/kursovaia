@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:intl/intl.dart' show DateFormat;
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:studyplan/core/database/app_database.dart';
 import 'package:studyplan/core/network/api_client.dart';
@@ -14,6 +16,9 @@ import 'package:studyplan/core/theme/theme_ext.dart';
 import 'package:studyplan/core/widgets/ui/account_banner.dart';
 import 'package:studyplan/features/auth/data/session_service.dart';
 import 'package:studyplan/features/auth/presentation/account_actions.dart';
+import 'package:studyplan/features/calendar/data/college_calendar.dart';
+import 'package:studyplan/features/calendar/presentation/screens/college_calendar_view.dart'
+    show collegeGapTitle;
 import 'package:studyplan/features/college/data/college_repository.dart';
 import 'package:studyplan/features/college/presentation/college_assignments_view.dart';
 import 'package:studyplan/features/college/presentation/college_grades_screen.dart';
@@ -26,6 +31,7 @@ import 'package:studyplan/features/more/presentation/screens/more_screen.dart';
 import 'package:studyplan/features/schedule/presentation/screens/schedule_exchange_screen.dart';
 import 'package:studyplan/features/schedule/presentation/screens/schedule_screen.dart';
 import 'package:studyplan/features/tasks/presentation/screens/tasks_screen.dart';
+import 'package:studyplan/l10n/generated/app_localizations.dart';
 
 enum AppTab { home, schedule, tasks, grades, more }
 
@@ -72,6 +78,17 @@ class _MainShellScreenState extends State<MainShellScreen>
   StreamSubscription<AuthFailure>? _authFailures;
   bool _demoStarting = false;
 
+  /// The sample data of this demo account was cleared (kept in prefs until
+  /// sign-out): the banner no longer calls the data «sample».
+  bool _demoCleared = false;
+
+  /// The banner was closed; it comes back on the next app start.
+  bool _bannerDismissed = false;
+
+  /// Bumped when the account's data is replaced wholesale, so every tab is
+  /// rebuilt and drops what it keeps in memory (e.g. the college snapshot).
+  int _dataEpoch = 0;
+
   /// No account: data stays on the device, server features ask to sign in.
   bool get _isGuest => isGuestUser(_currentUser);
   bool get _isDemo => isDemoUser(_currentUser);
@@ -87,6 +104,44 @@ class _MainShellScreenState extends State<MainShellScreen>
     db: widget.db,
   );
   bool _importingTimetable = false;
+
+  /// Group whose timetable was loaded on this device (guests pick it).
+  String? _timetableGroup;
+
+  /// Section of the college schedule chosen by hand in the calendar.
+  CollegeTrack? _chosenTrack;
+
+  /// College group: from the account (SmartNation), else the loaded one.
+  String? get _collegeGroup {
+    final own = _currentUser['sn_group'];
+    return own is String && own.isNotEmpty ? own : _timetableGroup;
+  }
+
+  CollegeTrack? get _collegeTrack =>
+      _isCollege ? collegeTrackOf(_collegeGroup) ?? _chosenTrack : null;
+
+  Future<void> _loadCollegeCalendarPrefs() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final group = prefs.getString(kCollegeGroupPrefsKey);
+      final track = collegeTrackFromName(
+        prefs.getString(kCollegeTrackPrefsKey),
+      );
+      if (!mounted || (group == null && track == null)) return;
+      setState(() {
+        _timetableGroup = group;
+        _chosenTrack = track;
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _chooseCollegeTrack(CollegeTrack track) async {
+    setState(() => _chosenTrack = track);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(kCollegeTrackPrefsKey, track.name);
+    } catch (_) {}
+  }
 
   AppDeps get _deps => AppDeps(
     db: widget.db,
@@ -110,6 +165,8 @@ class _MainShellScreenState extends State<MainShellScreen>
     );
     _authFailures = widget.apiClient.authFailures.listen(_onAuthFailure);
     WidgetsBinding.instance.addObserver(this);
+    if (_isDemo) _loadDemoCleared();
+    if (_isCollege) _loadCollegeCalendarPrefs();
     // Sync as soon as the shell is on screen (fresh login, app start).
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _requestSync();
@@ -137,6 +194,7 @@ class _MainShellScreenState extends State<MainShellScreen>
     if (_importingTimetable) return;
     final l10n = context.l10n;
     final messenger = ScaffoldMessenger.of(context);
+    final locale = Localizations.localeOf(context).toLanguageTag();
     setState(() => _importingTimetable = true);
     try {
       var group = await CollegeRepository.savedGroup();
@@ -148,16 +206,22 @@ class _MainShellScreenState extends State<MainShellScreen>
         group = await _pickGroup(groups);
         if (group == null) return;
       }
-      final count = await _collegeRepo.importTimetable(
+      final result = await _collegeRepo.importTimetable(
         _currentUser['id'] as String,
         group,
       );
+      if (mounted) setState(() => _timetableGroup = group);
       messenger.showSnackBar(
         SnackBar(
           content: Text(
-            count == 0
-                ? l10n.college_timetableEmptyGroup(group)
-                : l10n.college_timetableDone(group, count),
+            timetableImportMessage(
+              l10n,
+              locale,
+              group,
+              result,
+              DateTime.now(),
+              track: collegeTrackOf(group) ?? _chosenTrack,
+            ),
           ),
         ),
       );
@@ -233,8 +297,35 @@ class _MainShellScreenState extends State<MainShellScreen>
     if (!ok && mounted) setState(() => _demoStarting = false);
   }
 
-  /// Demo data cleared on the server: pull the tombstones from scratch.
-  void _onDemoCleared() => resyncAfterGroupChange(_syncBloc);
+  /// Demo account emptied on the server. The device is emptied right away
+  /// (waiting for tombstones would leave the old rows on screen, and a row
+  /// not uploaded yet would come back after the reset), cached college
+  /// grades and polls go too, the tabs are rebuilt and a full sync runs.
+  Future<void> _onDemoCleared() async {
+    try {
+      await wipeLocalDatabase(widget.db);
+    } catch (_) {}
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(kCollegeSnapshotPrefsKey);
+      await prefs.setBool(kDemoClearedPrefsKey, true);
+    } catch (_) {}
+    if (!mounted) return;
+    setState(() {
+      _demoCleared = true;
+      _dataEpoch++;
+    });
+    await resyncAfterGroupChange(_syncBloc);
+  }
+
+  Future<void> _loadDemoCleared() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (prefs.getBool(kDemoClearedPrefsKey) == true && mounted) {
+        setState(() => _demoCleared = true);
+      }
+    } catch (_) {}
+  }
 
   void _openGroup(BuildContext context) {
     final l10n = context.l10n;
@@ -313,8 +404,8 @@ class _MainShellScreenState extends State<MainShellScreen>
     }
 
     if (!mounted) return;
-    // Back to the «university or college» choice, then sign-in or demo.
-    openStart(context, _deps);
+    // Straight to sign-in of the same edition; Back leads to the choice.
+    openStart(context, _deps, signIn: true);
   }
 
   List<({IconData icon, String label})> _destinations(BuildContext context) {
@@ -341,6 +432,8 @@ class _MainShellScreenState extends State<MainShellScreen>
           onOpenGroup: () => _openGroup(context),
           apiClient: widget.apiClient,
           isCollege: _isCollege,
+          collegeRepository: _isCollege && !_isGuest ? _collegeRepo : null,
+          collegeTrack: _collegeTrack,
         );
       case AppTab.schedule:
         final semesterStart = _group?['semester_start'];
@@ -352,6 +445,9 @@ class _MainShellScreenState extends State<MainShellScreen>
               : null,
           onImportTimetable: _isCollege ? _importTimetable : null,
           onOpenExchange: _openExchange,
+          collegeGroup: _isCollege ? _collegeGroup : null,
+          collegeTrack: _isCollege ? _chosenTrack : null,
+          onCollegeTrackChosen: _chooseCollegeTrack,
         );
       case AppTab.tasks:
         return TasksScreen(
@@ -364,6 +460,7 @@ class _MainShellScreenState extends State<MainShellScreen>
                   db: widget.db,
                   userId: userId,
                   repository: _isGuest ? null : _collegeRepo,
+                  isDemo: _isDemo,
                 )
               : null,
         );
@@ -372,6 +469,7 @@ class _MainShellScreenState extends State<MainShellScreen>
           return CollegeGradesScreen(
             repository: _isGuest ? null : _collegeRepo,
             onSignIn: () => openSignIn(context, _deps),
+            isDemo: _isDemo,
           );
         }
         // GradesScreen has its own AppBar (import / add actions).
@@ -401,7 +499,11 @@ class _MainShellScreenState extends State<MainShellScreen>
   /// Guest / demo banner above every tab; null for a regular account.
   Widget? _banner(BuildContext context) {
     final l10n = context.l10n;
+    if (_bannerDismissed) return null;
+    void dismiss() => setState(() => _bannerDismissed = true);
     if (_isGuest) {
+      // «More» starts with the same sign-in row: no second copy above it.
+      if (_tab == AppTab.more) return null;
       return AccountBanner(
         key: const ValueKey('guest_banner'),
         title: l10n.guest_bannerTitle,
@@ -411,13 +513,17 @@ class _MainShellScreenState extends State<MainShellScreen>
         secondaryLabel: l10n.guest_demo,
         onSecondary: _startDemo,
         busy: _demoStarting,
+        onDismiss: dismiss,
       );
     }
     if (_isDemo) {
       return AccountBanner(
         key: const ValueKey('demo_banner'),
         title: l10n.guest_demo,
-        message: l10n.demo_bannerMessage,
+        message: _demoCleared
+            ? l10n.demo_bannerCleared
+            : l10n.demo_bannerMessage,
+        onDismiss: dismiss,
       );
     }
     return null;
@@ -431,13 +537,17 @@ class _MainShellScreenState extends State<MainShellScreen>
       children: [
         for (final tab in AppTab.values)
           // Each tab keeps its own navigator-free subtree alive.
-          KeyedSubtree(key: ValueKey(tab), child: _tabBody(tab, context)),
+          KeyedSubtree(
+            key: ValueKey((tab, _dataEpoch)),
+            child: _tabBody(tab, context),
+          ),
       ],
     );
     final banner = _banner(context);
     final body = banner == null
         ? tabs
         : Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               banner,
               // The banner already takes the status bar inset.
@@ -468,19 +578,34 @@ class _MainShellScreenState extends State<MainShellScreen>
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     const Divider(height: 1),
-                    NavigationBar(
-                      selectedIndex: _tab.index,
-                      onDestinationSelected: (i) => _select(AppTab.values[i]),
-                      destinations: [
-                        for (final d in destinations)
-                          NavigationDestination(
-                            icon: Icon(d.icon),
-                            label: d.label,
-                            // The label is always visible; a hover tooltip
-                            // would only repeat it.
-                            tooltip: '',
+                    // A long label («Тапсырмалар») would wrap onto a second
+                    // line: all labels shrink just enough to fit.
+                    MediaQuery(
+                      data: MediaQuery.of(context).copyWith(
+                        textScaler: TextScaler.linear(
+                          navLabelScale(
+                            destinations.map((d) => d.label),
+                            Theme.of(context).navigationBarTheme.labelTextStyle
+                                ?.resolve({WidgetState.selected}),
+                            width / destinations.length,
                           ),
-                      ],
+                        ),
+                      ),
+                      child: NavigationBar(
+                        selectedIndex: _tab.index,
+                        onDestinationSelected: (i) =>
+                            _select(AppTab.values[i]),
+                        destinations: [
+                          for (final d in destinations)
+                            NavigationDestination(
+                              icon: Icon(d.icon),
+                              label: d.label,
+                              // The label is always visible; a hover tooltip
+                              // would only repeat it.
+                              tooltip: '',
+                            ),
+                        ],
+                      ),
                     ),
                   ],
                 ),
@@ -523,6 +648,73 @@ class _MainShellScreenState extends State<MainShellScreen>
       ),
     );
   }
+}
+
+/// What to tell the student after the group timetable was loaded. When the
+/// college schedule ([track]) explains why there are no classes today
+/// (practice, session, holidays, production training without a published
+/// timetable), it says so; otherwise an old timetable is not reported as a
+/// success, it says until when it was valid.
+String timetableImportMessage(
+  AppLocalizations l10n,
+  String locale,
+  String group,
+  TimetableImport result,
+  DateTime today, {
+  CollegeTrack? track,
+}) {
+  String day(String key) => DateFormat.MMMMd(locale).format(DateTime.parse(key));
+  if (result.count == 0) return l10n.college_timetableEmptyGroup(group);
+  final gap = collegeGapOn(
+    track,
+    today,
+    covered: result.periodOn(today) == TimetablePeriod.current,
+  );
+  if (gap != null) {
+    final loaded = l10n.college_timetableLoadedGap(
+      group,
+      result.count,
+      collegeGapTitle(l10n, locale, gap),
+    );
+    return gap.unpublished ? '$loaded. ${l10n.college_calUnpublished}' : loaded;
+  }
+  return switch (result.periodOn(today)) {
+    TimetablePeriod.expired => l10n.college_timetableExpired(
+      group,
+      day(result.validTo!),
+    ),
+    TimetablePeriod.upcoming => l10n.college_timetableUpcoming(
+      group,
+      result.count,
+      day(result.validFrom!),
+    ),
+    TimetablePeriod.current => l10n.college_timetableDone(group, result.count),
+  };
+}
+
+/// Side room kept free around a tab label of the bottom bar.
+const double kNavLabelMargin = 8;
+
+/// Text scale (at most 1) with which the widest of [labels], drawn in
+/// [style], fits one line of a bottom-bar tab [tabWidth] wide.
+double navLabelScale(
+  Iterable<String> labels,
+  TextStyle? style,
+  double tabWidth,
+) {
+  var widest = 0.0;
+  for (final label in labels) {
+    final painter = TextPainter(
+      text: TextSpan(text: label, style: style),
+      textDirection: TextDirection.ltr,
+      maxLines: 1,
+    )..layout();
+    if (painter.width > widest) widest = painter.width;
+    painter.dispose();
+  }
+  final room = tabWidth - kNavLabelMargin;
+  if (widest <= room || widest == 0 || room <= 0) return 1;
+  return room / widest;
 }
 
 /// Width of the labelled sidebar on wide windows.

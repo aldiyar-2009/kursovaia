@@ -45,9 +45,12 @@ void openShell(BuildContext context, AppDeps deps, {Session? session}) {
 }
 
 /// Replaces the whole navigation stack with the «university or college»
-/// choice (first start, after logout).
-void openStart(BuildContext context, AppDeps deps) {
-  Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
+/// choice (first start). With [signIn] (after logout) the sign-in screen of
+/// the remembered edition opens on top of it, so the user lands on sign-in
+/// and Back leads to the choice.
+void openStart(BuildContext context, AppDeps deps, {bool signIn = false}) {
+  final navigator = Navigator.of(context, rootNavigator: true);
+  navigator.pushAndRemoveUntil(
     PageRouteBuilder<void>(
       transitionDuration: const Duration(milliseconds: 200),
       pageBuilder: (_, animation, _) => FadeTransition(
@@ -56,6 +59,18 @@ void openStart(BuildContext context, AppDeps deps) {
       ),
     ),
     (route) => false,
+  );
+  final edition = deps.settings.edition;
+  if (!signIn || edition == null) return;
+  navigator.push(
+    MaterialPageRoute<void>(
+      builder: (_) => AuthScreen(
+        apiClient: deps.apiClient,
+        db: deps.db,
+        settings: deps.settings,
+        edition: edition,
+      ),
+    ),
   );
 }
 

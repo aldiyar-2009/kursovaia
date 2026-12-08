@@ -145,6 +145,7 @@ async function loadStats() {
   const items = [
     ['Пользователи', s.users], ['Администраторы', s.admins], ['Заблокированы', s.blocked],
     ['Демо-аккаунты', s.demo], ['Группы', s.groups], ['Задания', s.tasks],
+    ['Опросы', s.polls], ['Проекты', s.projects],
     ['Объявления', s.announcements], ['Опубликовано', s.published],
   ];
   $('#stats').replaceChildren(...items.map(([label, value]) =>

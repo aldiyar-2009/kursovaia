@@ -13,13 +13,13 @@ const _v1Schema = <String>[
 ];
 
 void main() {
-  test('schema version is 2', () async {
+  test('schema version is 4', () async {
     final db = AppDatabase.forTesting(NativeDatabase.memory());
-    expect(db.schemaVersion, 2);
+    expect(db.schemaVersion, 4);
     await db.close();
   });
 
-  test('v1 database upgrades to v2: LMS tables created, chat dropped, data kept', () async {
+  test('v1 database upgrades to v4: LMS and project tables created, chat dropped, data kept', () async {
     final executor = NativeDatabase.memory(setup: (raw) {
       for (final stmt in _v1Schema) {
         raw.execute(stmt);
@@ -41,11 +41,11 @@ void main() {
         .customSelect("SELECT name FROM sqlite_master WHERE type = 'table'")
         .map((r) => r.read<String>('name'))
         .get();
-    expect(tables, containsAll(['lms_courses', 'lms_events', 'lms_materials', 'subjects']));
+    expect(tables, containsAll(['lms_courses', 'lms_events', 'lms_materials', 'subjects', 'projects', 'project_cards']));
     expect(tables, isNot(contains('chat_messages')));
 
     final version = await db.customSelect('PRAGMA user_version').getSingle();
-    expect(version.read<int>('user_version'), 2);
+    expect(version.read<int>('user_version'), 4);
 
     final subjects = await db.select(db.subjects).get();
     expect(subjects.single.title, 'Math');
@@ -58,6 +58,38 @@ void main() {
           updatedAt: BigInt.from(1),
         ));
     expect((await db.select(db.lmsCourses).get()).single.credits, 5);
+    await db.into(db.projectCards).insert(ProjectCardsCompanion.insert(
+          id: 'k1',
+          userId: 'u1',
+          projectId: 'p1',
+          title: 'Card',
+          updatedAt: BigInt.from(1),
+        ));
+    expect((await db.select(db.projectCards).get()).single.status, 'todo');
+
+    await db.close();
+  });
+
+  test('v3 database upgrades to v4: projects get a creator column, rows kept', () async {
+    final executor = NativeDatabase.memory(setup: (raw) {
+      raw.execute(
+        'CREATE TABLE "projects" ("id" TEXT NOT NULL, "user_id" TEXT NOT NULL, "group_id" TEXT NOT NULL, '
+        '"title" TEXT NOT NULL, "description" TEXT NULL, "due_date" INTEGER NULL, "member_ids_json" TEXT NOT NULL, '
+        '"is_deleted" INTEGER NOT NULL DEFAULT 0 CHECK ("is_deleted" IN (0, 1)), "updated_at" INTEGER NOT NULL, '
+        "\"sync_status\" TEXT NOT NULL DEFAULT 'synced', PRIMARY KEY (\"id\"))",
+      );
+      raw.execute(
+        "INSERT INTO projects (id, user_id, group_id, title, member_ids_json, updated_at) "
+        "VALUES ('p1', 'u1', 'g1', 'Old', '[]', 1)",
+      );
+      raw.execute('PRAGMA user_version = 3');
+    });
+
+    final db = AppDatabase.forTesting(executor);
+
+    final project = await db.select(db.projects).getSingle();
+    expect(project.title, 'Old');
+    expect(project.creatorId, isNull);
 
     await db.close();
   });

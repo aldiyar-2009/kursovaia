@@ -124,3 +124,115 @@ List<ScheduleEntry> entriesForDay(
   });
   return result;
 }
+
+/// First and last calendar day on which the timetable has an entry.
+///
+/// [first] is null when the timetable has no known beginning (a repeating
+/// lesson without `validFrom`) and [last] is null when it has no known end
+/// (a repeating lesson without `validTo`); both are null when it is empty.
+class ScheduleSpan {
+  final DateTime? first;
+  final DateTime? last;
+
+  const ScheduleSpan({this.first, this.last});
+
+  /// [day] lies after the last entry: the timetable is over by then.
+  bool endedBefore(DateTime day) =>
+      last != null && dayOnly(day).isAfter(last!);
+
+  /// [day] lies before the first entry: the timetable has not begun yet.
+  bool startsAfter(DateTime day) =>
+      first != null && dayOnly(day).isBefore(first!);
+}
+
+/// Whether a timetable with a period of validity (the imported group
+/// timetable) is in force on [day]: some repeating lesson has `validFrom` /
+/// `validTo` around it. Lessons without any bound say nothing about periods.
+bool timetableCovers(DateTime day, List<Lesson> lessons) {
+  final key = dateKey(day);
+  for (final l in lessons) {
+    if (l.isDeleted || l.isCancelled) continue;
+    final specific = l.specificDate;
+    if (specific != null && specific.isNotEmpty) continue;
+    final from = l.validFrom ?? '';
+    final to = l.validTo ?? '';
+    if (from.isEmpty && to.isEmpty) continue;
+    if (from.isNotEmpty && key.compareTo(from) < 0) continue;
+    if (to.isNotEmpty && key.compareTo(to) > 0) continue;
+    return true;
+  }
+  return false;
+}
+
+DateTime? _parseDay(String? key) {
+  if (key == null || key.isEmpty) return null;
+  final d = DateTime.tryParse(key);
+  return d == null ? null : DateTime(d.year, d.month, d.day);
+}
+
+/// Nearest occurrence of the repeating [lesson] going from [from] in the
+/// direction of [step] (+1 forward, -1 back). Week parity may skip a week,
+/// so two weeks are tried.
+DateTime? _occurrenceNear(
+  Lesson lesson,
+  DateTime from,
+  int step, {
+  DateTime? semesterStart,
+}) {
+  final shift = step > 0
+      ? (lesson.dayOfWeek - from.weekday + 7) % 7
+      : -((from.weekday - lesson.dayOfWeek + 7) % 7);
+  for (var week = 0; week < 2; week++) {
+    final d = DateTime(from.year, from.month, from.day + shift + 7 * week * step);
+    if (lessonOccursOn(lesson, d, semesterStart: semesterStart)) return d;
+  }
+  return null;
+}
+
+/// See [ScheduleSpan]. Deleted and cancelled lessons are ignored.
+ScheduleSpan scheduleSpan({
+  required List<Lesson> lessons,
+  required List<LmsEvent> lmsClasses,
+  DateTime? semesterStart,
+}) {
+  DateTime? first;
+  DateTime? last;
+  var openStart = false;
+  var openEnd = false;
+
+  void add(DateTime d) {
+    if (first == null || d.isBefore(first!)) first = d;
+    if (last == null || d.isAfter(last!)) last = d;
+  }
+
+  for (final l in lessons) {
+    if (l.isDeleted || l.isCancelled) continue;
+    final specific = _parseDay(l.specificDate);
+    if (specific != null) {
+      add(specific);
+      continue;
+    }
+    final from = _parseDay(l.validFrom);
+    final to = _parseDay(l.validTo);
+    if (from == null) {
+      openStart = true;
+    } else {
+      final d = _occurrenceNear(l, from, 1, semesterStart: semesterStart);
+      if (d != null) add(d);
+    }
+    if (to == null) {
+      openEnd = true;
+    } else {
+      final d = _occurrenceNear(l, to, -1, semesterStart: semesterStart);
+      if (d != null) add(d);
+    }
+  }
+  for (final e in lmsClasses) {
+    if (e.isDeleted) continue;
+    add(dayOnly(DateTime.fromMillisecondsSinceEpoch(e.startsAt.toInt())));
+  }
+  return ScheduleSpan(
+    first: openStart ? null : first,
+    last: openEnd ? null : last,
+  );
+}

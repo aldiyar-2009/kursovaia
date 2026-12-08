@@ -29,7 +29,18 @@ class AcademicCalendarView extends StatelessWidget {
           ListGroup(
             children: [
               for (final e in kAcademicEvents2026)
-                _EventRow(event: e, isCurrent: e.contains(now)),
+                CalendarEventRow(
+                  title: e.title(l10n),
+                  range: formatAcademicRange(
+                    e,
+                    Localizations.localeOf(context).toLanguageTag(),
+                    l10n.schedule_calendarFrom,
+                  ),
+                  description: e.description(l10n),
+                  categoryLabel: academicCategoryLabel(e.category, l10n),
+                  color: academicCategoryColor(e.category, context.palette),
+                  isCurrent: e.contains(now),
+                ),
             ],
           ),
         ],
@@ -52,29 +63,53 @@ String formatAcademicRange(
   String locale,
   String Function(String) from,
 ) {
-  final full = DateFormat('d MMMM y', locale);
   final end = e.end;
-  if (end == null) return from(full.format(e.start));
-  if (e.start.year == end.year && e.start.month == end.month) {
-    return '${e.start.day}–${full.format(end)}';
+  if (end == null) {
+    return from(DateFormat('d MMMM y', locale).format(e.start));
   }
-  if (e.start.year == end.year) {
-    return '${DateFormat('d MMMM', locale).format(e.start)} – ${full.format(end)}';
-  }
-  return '${full.format(e.start)} – ${full.format(end)}';
+  return formatDateRange(e.start, end, locale);
 }
 
-class _EventRow extends StatelessWidget {
-  final AcademicEvent event;
+/// «17–23 ноября 2026», «1 сентября – 28 декабря 2026»,
+/// «1 сентября 2026 – 15 февраля 2027»; one day gives just the date.
+String formatDateRange(DateTime start, DateTime end, String locale) {
+  final full = DateFormat('d MMMM y', locale);
+  if (start.year == end.year && start.month == end.month) {
+    if (start.day == end.day) return full.format(end);
+    return '${start.day}–${full.format(end)}';
+  }
+  if (start.year == end.year) {
+    return '${DateFormat('d MMMM', locale).format(start)} – ${full.format(end)}';
+  }
+  return '${full.format(start)} – ${full.format(end)}';
+}
+
+/// One row of a calendar list (university events, college periods and
+/// holidays): colored mark, title, dates, optional description.
+class CalendarEventRow extends StatelessWidget {
+  final String title;
+  final String range;
+  final String? description;
+
+  /// Short label on the right (category, «предположительно»).
+  final String? categoryLabel;
+  final Color color;
   final bool isCurrent;
 
-  const _EventRow({required this.event, required this.isCurrent});
+  const CalendarEventRow({
+    super.key,
+    required this.title,
+    required this.range,
+    this.description,
+    this.categoryLabel,
+    required this.color,
+    required this.isCurrent,
+  });
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final p = context.palette;
-    final locale = Localizations.localeOf(context).toLanguageTag();
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
       child: Row(
@@ -86,7 +121,7 @@ class _EventRow extends StatelessWidget {
               width: 8,
               height: 8,
               decoration: BoxDecoration(
-                color: academicCategoryColor(event.category, p),
+                color: color,
                 borderRadius: BorderRadius.circular(2),
               ),
             ),
@@ -101,49 +136,48 @@ class _EventRow extends StatelessWidget {
                   children: [
                     Expanded(
                       child: Text(
-                        event.title(l10n),
+                        title,
                         style: context.text.bodyMedium!.copyWith(
                           fontWeight: FontWeight.w500,
                         ),
                       ),
                     ),
                     const SizedBox(width: 8),
-                    if (isCurrent) ...[
+                    if (isCurrent)
                       StatusLabel(
                         text: l10n.schedule_calendarNow,
                         tone: StatusTone.neutral,
                       ),
+                    if (isCurrent && categoryLabel != null)
                       const SizedBox(width: 8),
-                    ],
-                    Padding(
-                      padding: const EdgeInsets.only(top: 2),
-                      child: Text(
-                        academicCategoryLabel(event.category, l10n),
-                        style: context.text.labelSmall!.copyWith(
-                          color: p.textTertiary,
+                    if (categoryLabel != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Text(
+                          categoryLabel!,
+                          style: context.text.labelSmall!.copyWith(
+                            color: p.textTertiary,
+                          ),
                         ),
                       ),
-                    ),
                   ],
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  formatAcademicRange(
-                    event,
-                    locale,
-                    l10n.schedule_calendarFrom,
-                  ),
+                  range,
                   style: context.text.bodySmall!
                       .copyWith(color: p.textSecondary)
                       .tabular,
                 ),
-                const SizedBox(height: 2),
-                Text(
-                  event.description(l10n),
-                  style: context.text.bodySmall!.copyWith(
-                    color: p.textTertiary,
+                if (description != null) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    description!,
+                    style: context.text.bodySmall!.copyWith(
+                      color: p.textTertiary,
+                    ),
                   ),
-                ),
+                ],
               ],
             ),
           ),

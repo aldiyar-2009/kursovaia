@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:studyplan/core/theme/app_palette.dart';
 import 'package:studyplan/core/theme/app_theme.dart';
 import 'package:studyplan/core/theme/theme_ext.dart';
+
+/// Widest a [ColumnChart] column gets, including its side padding.
+const double kChartColumnWidth = 64;
 
 /// One bar of [BarList] / [ColumnChart].
 class ChartBar {
@@ -31,6 +35,17 @@ class BarList extends StatelessWidget {
     final p = context.palette;
     final top =
         max ?? bars.fold<double>(0, (m, b) => b.value > m ? b.value : m);
+    return LayoutBuilder(
+      builder: (context, box) => _rows(context, p, top, box.maxWidth),
+    );
+  }
+
+  Widget _rows(BuildContext context, AppPalette p, double top, double width) {
+    // Labels get up to 40 % of the row, so long names are not cut while
+    // there is room for them.
+    final labelWidth = width.isFinite
+        ? (width * 0.4).clamp(96.0, 260.0)
+        : 120.0;
     return Column(
       children: [
         for (final b in bars)
@@ -39,10 +54,10 @@ class BarList extends StatelessWidget {
             child: Row(
               children: [
                 SizedBox(
-                  width: 120,
+                  width: labelWidth,
                   child: Text(
                     b.label,
-                    maxLines: 1,
+                    maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: context.text.bodySmall,
                   ),
@@ -115,8 +130,11 @@ class ColumnChart extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
           for (final b in bars)
-            Expanded(
-              child: Padding(
+            // Capped width: one or two columns must not turn into slabs.
+            Flexible(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: kChartColumnWidth),
+                child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 4),
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.end,
@@ -145,6 +163,7 @@ class ColumnChart extends StatelessWidget {
                       style: context.text.labelSmall,
                     ),
                   ],
+                ),
                 ),
               ),
             ),

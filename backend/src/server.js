@@ -5,7 +5,7 @@ import { createApp } from './app.js';
 import { closeDb, db } from './config/db.js';
 import { env } from './config/env.js';
 import { refreshEvents } from './services/events.service.js';
-import { importIfEmpty } from './services/timetable.service.js';
+import { importIfChanged } from './services/timetable.service.js';
 
 const EVENTS_REFRESH_MS = 30 * 60_000;
 
@@ -14,9 +14,9 @@ async function main() {
   const [, pending] = await db.migrate.latest();
   if (pending.length) console.log(`[db] applied migrations: ${pending.join(', ')}`);
 
-  // College timetable: imported from data/timetables on the first start.
+  // College timetable: imported from data/timetables, again whenever those files change.
   try {
-    const imported = await importIfEmpty(db);
+    const imported = await importIfChanged(db);
     if (imported) console.log(`[timetable] imported lessons: ${imported}`);
   } catch (err) {
     console.error('[timetable] import failed:', err.message);

@@ -59,6 +59,15 @@ String formatDateTime(BuildContext context, DateTime value) {
   };
 }
 
+/// Text of a [FinalNeed], the same on the course card and in the analytics.
+String finalNeedText(AppLocalizations l10n, FinalNeed need) =>
+    switch (need.kind) {
+      FinalNeedKind.score => l10n.grades_needScore(formatScore(need.score!)),
+      FinalNeedKind.unreachable => l10n.grades_unreachable,
+      FinalNeedKind.noAdmission => l10n.grades_needNoAdmission,
+      FinalNeedKind.pending => l10n.grades_needPending,
+    };
+
 (String, StatusTone) scholarshipLabel(
   AppLocalizations l10n,
   ScholarshipStatus status,

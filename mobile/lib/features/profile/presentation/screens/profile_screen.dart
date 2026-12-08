@@ -19,6 +19,7 @@ import 'package:studyplan/features/auth/data/session_service.dart';
 import 'package:studyplan/features/auth/presentation/account_actions.dart';
 import 'package:studyplan/features/profile/data/deadline_reminders.dart';
 import 'package:studyplan/features/profile/presentation/widgets/choice_screen.dart';
+import 'package:studyplan/features/profile/presentation/widgets/skills_sheet.dart';
 
 /// Language names are always shown in their own language, so they are not
 /// translated and do not live in the ARB files.
@@ -43,7 +44,7 @@ class ProfileScreen extends StatefulWidget {
   final VoidCallback? onImportLms;
 
   /// Demo data was cleared on the server; the shell pulls the deletions.
-  final VoidCallback? onDemoCleared;
+  final Future<void> Function()? onDemoCleared;
 
   const ProfileScreen({
     super.key,
@@ -205,6 +206,33 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
+  // -------------------------------------------------------------- skills
+
+  /// Skills live on the server only (classmates read them for team matching),
+  /// so unlike the name they are not kept locally when the request fails.
+  Future<void> _editSkills() async {
+    final l10n = context.l10n;
+    final current = skillsOf(_user);
+    final skills = await showSkillsSheet(context, current);
+    if (skills == null || !mounted) return;
+    try {
+      final res = await widget.apiClient.dio.patch(
+        '/auth/me',
+        data: {'skills': skills},
+      );
+      final updated =
+          (res.data as Map<String, dynamic>)['user'] as Map<String, dynamic>;
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('user_data', jsonEncode(updated));
+      if (!mounted) return;
+      setState(() => _user = updated);
+      widget.onUserUpdated?.call(updated);
+      _snack(l10n.profile_skillsSaved);
+    } catch (_) {
+      if (mounted) _snack(l10n.profile_skillsSaveFailed);
+    }
+  }
+
   Future<void> _toggleReminders(bool enabled) async {
     final l10n = context.l10n;
     setState(() {
@@ -267,8 +295,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text(l10n.profile_logoutTitle),
-        content: Text(l10n.profile_logoutMessage),
+        // A demo account has no login: leaving it is final.
+        title: Text(_isDemo ? l10n.demo_exitTitle : l10n.profile_logoutTitle),
+        content: Text(
+          _isDemo ? l10n.demo_exitMessage : l10n.profile_logoutMessage,
+        ),
         actions: [
           TextButton(
             style: TextButton.styleFrom(foregroundColor: palette.textSecondary),
@@ -278,7 +309,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           TextButton(
             style: TextButton.styleFrom(foregroundColor: palette.danger),
             onPressed: () => Navigator.pop(ctx, true),
-            child: Text(l10n.profile_logout),
+            child: Text(_isDemo ? l10n.demo_exit : l10n.profile_logout),
           ),
         ],
       ),
@@ -313,7 +344,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
     setState(() => _clearingDemo = true);
     try {
       await widget.apiClient.dio.post<void>('/auth/demo/reset');
-      widget.onDemoCleared?.call();
+      // Wait until the device is emptied too: «deleted» must be true on screen.
+      await widget.onDemoCleared?.call();
       if (mounted) _snack(l10n.demo_cleared);
     } catch (_) {
       if (mounted) _snack(l10n.demo_clearFailed);
@@ -367,6 +399,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 child: const Icon(Icons.edit_outlined),
               ),
               onTap: _editName,
+            ),
+          if (!_isGuest)
+            ListRow(
+              key: const ValueKey('profile_skills'),
+              title: l10n.profile_skills,
+              subtitle: skillsOf(_user).isEmpty
+                  ? l10n.profile_skillsEmpty
+                  : skillsOf(_user).join(', '),
+              trailing: const ListRowChevron(),
+              onTap: _editSkills,
             ),
         ],
       ),

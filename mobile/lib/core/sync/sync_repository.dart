@@ -38,10 +38,42 @@ class SyncRepository {
       final id = item['id'];
       if (table is! String || id is! String) continue;
       if (item['reason'] == 'stale') continue;
+      if (_isAccessRejection(table, item['reason'])) continue;
       keys.add('$table:$id');
     }
     return keys;
   }
+
+  /// Tables shared by the whole group (see `SHARED_SYNC_TABLES` on the server).
+  static const _sharedTables = {'projects', 'project_cards'};
+
+  /// The server refused an edit of a shared row because the user may not make
+  /// it (no longer a project member, wrong member list). Retrying cannot help,
+  /// so the local edit is dropped: the server copy from `changes` replaces
+  /// it, or the row is deleted when the server has none.
+  static bool _isAccessRejection(Object? table, Object? reason) =>
+      _sharedTables.contains(table) &&
+      (reason == 'forbidden' || reason == 'invalid_members');
+
+  /// `table:id` keys of shared rows rejected for access reasons.
+  static Set<String> _droppedKeys(Object? rejected) {
+    final keys = <String>{};
+    if (rejected is! List) return keys;
+    for (final item in rejected) {
+      if (item is! Map) continue;
+      if (!_isAccessRejection(item['table'], item['reason'])) continue;
+      keys.add('${item['table']}:${item['id']}');
+    }
+    return keys;
+  }
+
+  Future<List<Project>> _pendingProjects(String userId) => (db.select(db.projects)
+        ..where((t) => t.userId.equals(userId) & t.syncStatus.isNotValue('synced')))
+      .get();
+
+  Future<List<ProjectCard>> _pendingProjectCards(String userId) => (db.select(db.projectCards)
+        ..where((t) => t.userId.equals(userId) & t.syncStatus.isNotValue('synced')))
+      .get();
 
   Future<List<Subject>> _pendingSubjects(String userId) => (db.select(db.subjects)
         ..where((t) => t.userId.equals(userId) & t.syncStatus.isNotValue('synced')))
@@ -80,6 +112,8 @@ class SyncRepository {
       _pendingLmsCourses(userId).then((l) => l.length),
       _pendingLmsEvents(userId).then((l) => l.length),
       _pendingLmsMaterials(userId).then((l) => l.length),
+      _pendingProjects(userId).then((l) => l.length),
+      _pendingProjectCards(userId).then((l) => l.length),
     ]);
     return counts.fold<int>(0, (sum, c) => sum + c);
   }
@@ -96,9 +130,22 @@ class SyncRepository {
     final pendingLmsCourses = await _pendingLmsCourses(userId);
     final pendingLmsEvents = await _pendingLmsEvents(userId);
     final pendingLmsMaterials = await _pendingLmsMaterials(userId);
+    final pendingProjects = await _pendingProjects(userId);
+    final pendingProjectCards = await _pendingProjectCards(userId);
+
+    // Projects stored before schema 4 have no creator: ask for every live
+    // group row once, whatever the cursor, so the column gets filled.
+    final creatorMissing = await (db.select(db.projects)
+          ..where((t) =>
+              t.userId.equals(userId) &
+              t.creatorId.isNull() &
+              t.syncStatus.equals('synced'))
+          ..limit(1))
+        .get();
 
     final payload = {
       'last_synced_at': lastSyncedAt,
+      if (creatorMissing.isNotEmpty) 'full_group_pull': true,
       'changes': {
         'subjects': pendingSubjects.map((s) => {
               'id': s.id,
@@ -198,6 +245,29 @@ class SyncRepository {
               'is_deleted': m.isDeleted,
               'updated_at': m.updatedAt.toInt(),
             }).toList(),
+        'projects': pendingProjects.map((p) => {
+              'id': p.id,
+              'group_id': p.groupId,
+              'title': p.title,
+              'description': p.description,
+              'due_date': p.dueDate?.toInt(),
+              'member_ids_json': p.memberIdsJson,
+              'is_deleted': p.isDeleted,
+              'updated_at': p.updatedAt.toInt(),
+            }).toList(),
+        'project_cards': pendingProjectCards.map((c) => {
+              'id': c.id,
+              'project_id': c.projectId,
+              'title': c.title,
+              'description': c.description,
+              'status': c.status,
+              'assignee_id': c.assigneeId,
+              'due_date': c.dueDate?.toInt(),
+              'position': c.position,
+              'completed_at': c.completedAt?.toInt(),
+              'is_deleted': c.isDeleted,
+              'updated_at': c.updatedAt.toInt(),
+            }).toList(),
       },
     };
 
@@ -206,6 +276,7 @@ class SyncRepository {
     final serverTime = data['server_time'] as int;
     final changes = data['changes'] as Map<String, dynamic>;
     final rejectedKeys = _rejectedKeys(data['rejected']);
+    final droppedKeys = _droppedKeys(data['rejected']);
     var keptCount = 0;
     // Rows the server refused (except LWW `stale`) stay pending for a retry.
     bool keepPending(String table, String id) {
@@ -296,6 +367,29 @@ class SyncRepository {
         } else {
           await (db.update(db.lmsMaterials)..where((t) => t.id.equals(m.id))).write(
             const LmsMaterialsCompanion(syncStatus: Value('synced')),
+          );
+        }
+      }
+
+      // Projects and cards. An access rejection drops the local edit: the row is
+      // removed here and comes back below if the server returned its own copy.
+      for (final p in pendingProjects) {
+        if (keepPending('projects', p.id)) continue;
+        if (p.isDeleted || droppedKeys.contains('projects:${p.id}')) {
+          await (db.delete(db.projects)..where((t) => t.id.equals(p.id))).go();
+        } else {
+          await (db.update(db.projects)..where((t) => t.id.equals(p.id))).write(
+            const ProjectsCompanion(syncStatus: Value('synced')),
+          );
+        }
+      }
+      for (final c in pendingProjectCards) {
+        if (keepPending('project_cards', c.id)) continue;
+        if (c.isDeleted || droppedKeys.contains('project_cards:${c.id}')) {
+          await (db.delete(db.projectCards)..where((t) => t.id.equals(c.id))).go();
+        } else {
+          await (db.update(db.projectCards)..where((t) => t.id.equals(c.id))).write(
+            const ProjectCardsCompanion(syncStatus: Value('synced')),
           );
         }
       }
@@ -493,6 +587,57 @@ class SyncRepository {
               );
         }
       }
+
+      // Shared rows are stored as this account's local copy, whoever created them.
+      final serverProjects = (changes['projects'] as List<dynamic>? ?? []);
+      for (final raw in serverProjects) {
+        final p = raw as Map<String, dynamic>;
+        if (_bool(p['is_deleted'])) {
+          await (db.delete(db.projects)..where((t) => t.id.equals(p['id']))).go();
+        } else {
+          await db.into(db.projects).insertOnConflictUpdate(
+                ProjectsCompanion(
+                  id: Value(p['id']),
+                  userId: Value(userId),
+                  groupId: Value(p['group_id']),
+                  title: Value(p['title']),
+                  description: Value(p['description']),
+                  dueDate: Value(_bigInt(p['due_date'])),
+                  memberIdsJson: Value(p['member_ids_json'] ?? '[]'),
+                  creatorId: Value(p['user_id'] as String?),
+                  isDeleted: const Value(false),
+                  updatedAt: Value(BigInt.from(p['updated_at'] as num)),
+                  syncStatus: const Value('synced'),
+                ),
+              );
+        }
+      }
+
+      final serverProjectCards = (changes['project_cards'] as List<dynamic>? ?? []);
+      for (final raw in serverProjectCards) {
+        final c = raw as Map<String, dynamic>;
+        if (_bool(c['is_deleted'])) {
+          await (db.delete(db.projectCards)..where((t) => t.id.equals(c['id']))).go();
+        } else {
+          await db.into(db.projectCards).insertOnConflictUpdate(
+                ProjectCardsCompanion(
+                  id: Value(c['id']),
+                  userId: Value(userId),
+                  projectId: Value(c['project_id']),
+                  title: Value(c['title']),
+                  description: Value(c['description']),
+                  status: Value(c['status'] ?? 'todo'),
+                  assigneeId: Value(c['assignee_id']),
+                  dueDate: Value(_bigInt(c['due_date'])),
+                  position: Value(_int(c['position']) ?? 0),
+                  completedAt: Value(_bigInt(c['completed_at'])),
+                  isDeleted: const Value(false),
+                  updatedAt: Value(BigInt.from(c['updated_at'] as num)),
+                  syncStatus: const Value('synced'),
+                ),
+              );
+        }
+      }
     });
 
     await setLastSyncedAt(serverTime);
@@ -504,7 +649,9 @@ class SyncRepository {
           pendingSubtasks.length +
           pendingLmsCourses.length +
           pendingLmsEvents.length +
-          pendingLmsMaterials.length -
+          pendingLmsMaterials.length +
+          pendingProjects.length +
+          pendingProjectCards.length -
           keptCount,
     );
   }

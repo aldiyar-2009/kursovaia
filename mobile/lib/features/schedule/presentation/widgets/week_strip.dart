@@ -95,6 +95,9 @@ class _DayCell extends StatelessWidget {
           borderRadius: radius,
           child: InkWell(
             borderRadius: radius,
+            // The theme hover fill is opaque and light: over the dark
+            // selected tile it would hide the white label.
+            hoverColor: selected ? p.onPrimary.withValues(alpha: 0.12) : null,
             onTap: () => onTap(date),
             child: SizedBox(
               height: 60,

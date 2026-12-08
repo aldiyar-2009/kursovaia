@@ -164,8 +164,54 @@ class Attachments extends Table {
   Set<Column> get primaryKey => {id};
 }
 
+/// Group project with a kanban board. Mirrors server `projects`.
+///
+/// Shared by the whole group: [userId] is the account this local copy belongs
+/// to (rows pulled from classmates get the signed-in user's id), not the author.
+class Projects extends Table {
+  TextColumn get id => text()();
+  TextColumn get userId => text()();
+  TextColumn get groupId => text()();
+  TextColumn get title => text().withLength(min: 1, max: 160)();
+  TextColumn get description => text().nullable()();
+  Int64Column get dueDate => int64().nullable()(); // epoch ms
+  TextColumn get memberIdsJson => text()(); // JSON array of user ids
+  /// Who created the project (server `projects.user_id`); null for rows stored
+  /// before schema 4 until the next full pull. The creator may delete a
+  /// project nobody has put a card on, even when not on the team.
+  TextColumn get creatorId => text().nullable()();
+  BoolColumn get isDeleted => boolean().withDefault(const Constant(false))();
+  Int64Column get updatedAt => int64()();
+  TextColumn get syncStatus => text().withDefault(const Constant('synced'))();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// Card on a project board. Mirrors server `project_cards`; [userId] as in [Projects].
+class ProjectCards extends Table {
+  TextColumn get id => text()();
+  TextColumn get userId => text()();
+  TextColumn get projectId => text()();
+  TextColumn get title => text().withLength(min: 1, max: 255)();
+  TextColumn get description => text().nullable()();
+  TextColumn get status => text().withDefault(const Constant('todo'))(); // todo | in_progress | review | done
+  TextColumn get assigneeId => text().nullable()();
+  Int64Column get dueDate => int64().nullable()(); // epoch ms
+  IntColumn get position => integer().withDefault(const Constant(0))();
+  Int64Column get completedAt => int64().nullable()(); // epoch ms, set while status is done
+  BoolColumn get isDeleted => boolean().withDefault(const Constant(false))();
+  Int64Column get updatedAt => int64()();
+  TextColumn get syncStatus => text().withDefault(const Constant('synced'))();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
 @DriftDatabase(
-  tables: [Subjects, Lessons, Tasks, Subtasks, Attachments, LmsCourses, LmsEvents, LmsMaterials],
+  tables: [
+    Subjects, Lessons, Tasks, Subtasks, Attachments, LmsCourses, LmsEvents, LmsMaterials, Projects, ProjectCards,
+  ],
   daos: [LmsDao],
 )
 class AppDatabase extends _$AppDatabase {
@@ -175,7 +221,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(super.executor);
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 4;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -186,6 +232,12 @@ class AppDatabase extends _$AppDatabase {
             await m.createTable(lmsEvents);
             await m.createTable(lmsMaterials);
             await m.deleteTable('chat_messages');
+          }
+          if (from < 3) {
+            await m.createTable(projects);
+            await m.createTable(projectCards);
+          } else if (from < 4) {
+            await m.addColumn(projects, projects.creatorId);
           }
         },
       );

@@ -1,0 +1,10 @@
+{
+  "name": "StudyPlan — дизайн приложения",
+  "id": "studyplan-design-import",
+  "api": "1.0.0",
+  "main": "code.js",
+  "editorType": [
+    "figma"
+  ],
+  "documentAccess": "dynamic-page"
+}

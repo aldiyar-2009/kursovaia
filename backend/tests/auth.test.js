@@ -97,7 +97,7 @@ describe('groups', () => {
       ['id', 'invite_code', 'semester_start', 'title'],
     );
     assert.deepEqual(res.body.members.map((m) => m.name), ['Арман', 'Борис', 'Жанна']);
-    for (const m of res.body.members) assert.deepEqual(Object.keys(m).sort(), ['id', 'name'], 'no email/role leak');
+    for (const m of res.body.members) assert.deepEqual(Object.keys(m).sort(), ['id', 'name', 'skills'], 'no email/role leak');
 
     const loner = await registerUser('Loner');
     const empty = await authed(loner.token).get('/api/groups/me');

@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 import 'package:studyplan/core/database/app_database.dart';
 import 'package:studyplan/core/theme/app_theme.dart';
@@ -182,7 +180,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
           ),
           if (showNeeded) ...[
             SectionHeader(l10n.grades_finalSection),
-            _NeededFinal(scores: scores, admission: admission),
+            _NeededFinal(scores: scores),
           ],
           if (showWhatIf) ...[
             SectionHeader(l10n.grades_whatIf),
@@ -358,15 +356,16 @@ class _Header extends StatelessWidget {
 /// Minimum final exam scores for a pass and for the top band.
 class _NeededFinal extends StatelessWidget {
   final CourseScores scores;
-  final double? admission;
 
-  const _NeededFinal({required this.scores, required this.admission});
+  const _NeededFinal({required this.scores});
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final palette = context.palette;
-    if (admission! < kPassThreshold) {
+    // One rule for this card and the analytics: `finalNeed`.
+    final pass = finalNeed(scores, kPassThreshold)!;
+    if (pass.kind == FinalNeedKind.noAdmission) {
       return ListGroup(
         children: [
           ListRow(title: l10n.grades_noAdmission, titleColor: palette.warning),
@@ -374,29 +373,40 @@ class _NeededFinal extends StatelessWidget {
       );
     }
 
-    Widget need(double target) {
-      // The exam itself must also be passed, so never ask for less.
-      final needed = math.max(requiredFinal(scores, target)!, kPassThreshold);
-      if (needed > kMaxScore) {
-        return Text(
-          l10n.grades_unreachable,
-          style: TextStyle(color: palette.danger),
-        );
-      }
-      return Text(
-        l10n.grades_needScore(formatScore(needed)),
-        style: TextStyle(color: palette.textPrimary),
-      );
-    }
+    Widget need(FinalNeed need) => Text(
+      finalNeedText(l10n, need),
+      style: TextStyle(
+        color: switch (need.kind) {
+          FinalNeedKind.unreachable => palette.danger,
+          FinalNeedKind.pending => palette.textSecondary,
+          _ => palette.textPrimary,
+        },
+      ),
+    );
 
-    return ListGroup(
+    final group = ListGroup(
       children: [
-        ListRow(title: l10n.grades_toPass, trailing: need(kPassThreshold)),
+        ListRow(title: l10n.grades_toPass, trailing: need(pass)),
         ListRow(
           title: l10n.grades_toGetAtLeast(
             kIncreasedScholarship.toStringAsFixed(0),
           ),
-          trailing: need(kIncreasedScholarship),
+          trailing: need(finalNeed(scores, kIncreasedScholarship)!),
+        ),
+      ],
+    );
+    if (!pass.provisional) return group;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        group,
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+          child: Text(
+            l10n.grades_needProvisional,
+            key: const ValueKey('grades-need-provisional'),
+            style: context.text.bodySmall,
+          ),
         ),
       ],
     );

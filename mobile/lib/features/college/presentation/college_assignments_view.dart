@@ -15,6 +15,20 @@ import 'package:studyplan/features/college/data/college_models.dart';
 import 'package:studyplan/features/college/data/college_repository.dart';
 import 'package:studyplan/features/grades/presentation/grades_presentation.dart';
 
+/// Two lines under an assignment title: «deadline · in tasks», then the
+/// subject (which may be long and is the one to be shortened).
+String assignmentSubtitle({
+  required String subject,
+  String? due,
+  String? inTasks,
+}) {
+  final first = [?due, ?inTasks].join(' · ');
+  return [
+    if (first.isNotEmpty) first,
+    if (subject.isNotEmpty) subject,
+  ].join('\n');
+}
+
 /// Id of the personal task made from a SmartNation assignment.
 String assignmentTaskId(String userId, SnAssignment a) =>
     UuidUtil.stable(userId, 'sn-assignment:${a.id}');
@@ -28,11 +42,16 @@ class CollegeAssignmentsView extends StatefulWidget {
   /// Null for guests.
   final CollegeRepository? repository;
 
+  /// Demo account: an empty snapshot means the demo was cleared, nothing
+  /// will be loaded from SmartNation.
+  final bool isDemo;
+
   const CollegeAssignmentsView({
     super.key,
     required this.db,
     required this.userId,
     this.repository,
+    this.isDemo = false,
   });
 
   @override
@@ -168,6 +187,12 @@ class _CollegeAssignmentsViewState extends State<CollegeAssignmentsView> {
     }
     final snap = _snapshot;
     if (snap == null) {
+      if (!_loading && widget.isDemo) {
+        return EmptyState(
+          title: l10n.college_demoClearedTitle,
+          message: l10n.college_demoClearedMessage,
+        );
+      }
       return _loading
           ? const Center(child: CircularProgressIndicator())
           : EmptyState(
@@ -246,11 +271,13 @@ class _CollegeAssignmentsViewState extends State<CollegeAssignmentsView> {
   Widget _row(BuildContext context, SnAssignment a, bool inTasks) {
     final l10n = context.l10n;
     final due = a.expiresAt;
-    final subtitle = [
-      if (a.subject.isNotEmpty) a.subject,
-      if (due != null) formatDue(context, due),
-      if (inTasks) l10n.college_inTasks,
-    ].join(' · ');
+    // The deadline has a line of its own: after a long subject name it was
+    // cut down to «· 5 н…».
+    final subtitle = assignmentSubtitle(
+      subject: a.subject,
+      due: due == null ? null : formatDue(context, due),
+      inTasks: inTasks ? l10n.college_inTasks : null,
+    );
     return ListRow(
       title: a.title,
       subtitle: subtitle.isEmpty ? null : subtitle,

@@ -58,7 +58,9 @@ void main() {
     final db = plans.first.targets;
     expect(db.map((t) => t.$1), [50, 80, 90]);
     // admission 81 -> (target - 0.6*81) / 0.4
-    expect(db[1].$2, closeTo((80 - 0.6 * 81) / 0.4, 1e-9));
-    expect(db[0].$2, lessThan(5)); // pass is almost reached
+    expect(db[1].$2.score, closeTo((80 - 0.6 * 81) / 0.4, 1e-9));
+    // Same rule as the course card: the exam itself must be passed.
+    expect(db[0].$2.kind, FinalNeedKind.score);
+    expect(db[0].$2.score, 50);
   });
 }

@@ -1,6 +1,6 @@
 import { db } from '../config/db.js';
 import { env } from '../config/env.js';
-import { normalizeRow, SYNC_ORDER, SYNC_TABLES } from '../db/schema.js';
+import { normalizeRow, projectMemberIds, SHARED_SYNC_TABLES, SYNC_ORDER, SYNC_TABLES } from '../db/schema.js';
 import { badRequest } from '../utils/http-error.js';
 import { isEpochMs, isUuid, pick, toBool, toNullableBool } from '../utils/validators.js';
 
@@ -22,9 +22,11 @@ function coerce(table, data) {
  * Referential + permission checks for a single record. Must never throw inside the
  * transaction: on PostgreSQL a failed statement aborts the whole transaction, so all
  * checks are explicit queries instead of relying on FK violations.
- * @returns {Promise<string|null>} rejection reason
+ * @returns {Promise<string|{reason: string, visible: boolean}|null>} rejection reason
  */
-async function checkReferences(trx, table, user, data) {
+async function checkReferences(trx, table, user, data, existing) {
+  if (table === 'projects') return checkProject(trx, user, data, existing);
+  if (table === 'project_cards') return checkProjectCard(trx, user, data, existing);
   if (table === 'lessons') {
     const subject = await trx('subjects').where({ id: data.subject_id, user_id: user.id }).first('id');
     if (!subject) return 'subject_id not found';
@@ -44,6 +46,79 @@ async function checkReferences(trx, table, user, data) {
     data.group_id = canPublish ? user.group_id : null;
   }
   return null;
+}
+
+/**
+ * Projects are shared by a group: any group member may create one (in their own group,
+ * with a non-empty member list from that group); only the members stored on the server
+ * may change it afterwards. Nothing is corrected silently: a bad row is rejected.
+ * @returns {Promise<{reason: string, visible: boolean}|null>} `visible`: the caller may
+ *   read the server copy (it is then sent back so the client can drop its own edit).
+ */
+async function checkProject(trx, user, data, existing) {
+  if (!user.group_id) return { reason: 'forbidden', visible: false };
+  if (existing) {
+    if (existing.group_id !== user.group_id) return { reason: 'forbidden', visible: false };
+    if (!projectMemberIds(existing.member_ids_json).includes(user.id)) {
+      // The one thing a creator who is not on the team may do: take back a project that
+      // nobody has put a card on yet (e.g. teams turned into projects by mistake). The
+      // delete carries no other change, so the "only members edit" rule is untouched.
+      const mayTakeBack = existing.user_id === user.id && data.is_deleted === true
+        && !(await trx('project_cards').where({ project_id: existing.id, is_deleted: false }).first('id'));
+      if (!mayTakeBack) return { reason: 'forbidden', visible: true };
+      Object.assign(data, pick(existing, ['group_id', 'title', 'description', 'due_date', 'member_ids_json']));
+      return null;
+    }
+  } else if (data.group_id !== user.group_id) {
+    return { reason: 'forbidden', visible: false };
+  }
+  data.group_id = user.group_id;
+
+  const ids = [...new Set(projectMemberIds(data.member_ids_json))];
+  const invalid = { reason: 'invalid_members', visible: Boolean(existing) };
+  if (!ids.length || !ids.every(isUuid)) return invalid;
+  const known = await trx('users').where({ group_id: user.group_id }).whereIn('id', ids).select('id');
+  if (known.length !== ids.length) return invalid;
+  data.member_ids_json = JSON.stringify(ids);
+  return null;
+}
+
+/** Cards may be written only by members of their (live) project. */
+async function checkProjectCard(trx, user, data, existing) {
+  const projectId = existing ? existing.project_id : data.project_id;
+  const project = await trx('projects').where({ id: projectId }).first();
+  if (!user.group_id || !project || project.group_id !== user.group_id) return { reason: 'forbidden', visible: false };
+  const visible = Boolean(existing);
+  const members = projectMemberIds(project.member_ids_json);
+  if (toBool(project.is_deleted) || !members.includes(user.id) || data.project_id !== projectId) {
+    return { reason: 'forbidden', visible };
+  }
+  // An assignee outside the project is dropped rather than refused: a device that has not
+  // yet pulled a narrowed member list must still be able to move or delete the card. The
+  // corrected row is sent back (`forceBack`) so that device learns about it.
+  if (data.assignee_id != null && !members.includes(data.assignee_id)) {
+    data.assignee_id = null;
+    return { forceBack: true };
+  }
+  return null;
+}
+
+/**
+ * After a project's member list shrank: cards of the removed people become unassigned,
+ * with fresh timestamps so every device pulls the change.
+ */
+async function unassignRemovedMembers(trx, project, newMemberIds, now) {
+  const removed = projectMemberIds(project.member_ids_json).filter((id) => !newMemberIds.includes(id));
+  if (!removed.length) return;
+  const cards = await trx('project_cards').where({ project_id: project.id }).whereIn('assignee_id', removed);
+  for (const card of cards) {
+    // eslint-disable-next-line no-await-in-loop
+    await trx('project_cards').where({ id: card.id }).update({
+      assignee_id: null,
+      updated_at: Math.max(now, Number(card.updated_at) + 1),
+      server_updated_at: now,
+    });
+  }
 }
 
 /**
@@ -75,11 +150,19 @@ async function applyChanges(user, changes, now) {
         // eslint-disable-next-line no-await-in-loop
         const existing = await trx(table).where({ id: data.id }).first();
 
-        if (existing && existing.user_id !== user.id) { reject('forbidden'); continue; }
+        const shared = SHARED_SYNC_TABLES.includes(table);
+        if (!shared && existing && existing.user_id !== user.id) { reject('forbidden'); continue; }
 
         // eslint-disable-next-line no-await-in-loop
-        const refError = await checkReferences(trx, table, user, data);
-        if (refError) { reject(refError); continue; }
+        const refError = await checkReferences(trx, table, user, data, existing);
+        if (refError?.forceBack) {
+          forced[table].add(data.id);
+        } else if (refError) {
+          // Shared tables: hand the server copy back so the client replaces its rejected edit.
+          if (typeof refError === 'object' && refError.visible) forced[table].add(data.id);
+          reject(typeof refError === 'object' ? refError.reason : refError);
+          continue;
+        }
 
         if (!existing) {
           // eslint-disable-next-line no-await-in-loop
@@ -88,6 +171,10 @@ async function applyChanges(user, changes, now) {
           const { id, ...patch } = data;
           // eslint-disable-next-line no-await-in-loop
           await trx(table).where({ id }).update({ ...patch, server_updated_at: now });
+          if (table === 'projects') {
+            // eslint-disable-next-line no-await-in-loop
+            await unassignRemovedMembers(trx, existing, projectMemberIds(data.member_ids_json), now);
+          }
         } else {
           // Server copy is newer (or equal): server wins, send it back to the client.
           forced[table].add(data.id);
@@ -128,6 +215,19 @@ async function collectChanges(user, lastSyncedAt, forced, applied, fullGroupPull
       });
       if (fullGroupPull && user.group_id && !initial) {
         q.orWhere((g) => g.where({ is_group: true, group_id: user.group_id, is_deleted: false }));
+      }
+    } else if (SHARED_SYNC_TABLES.includes(table)) {
+      // The whole group reads its projects and their cards; without a group there is nothing.
+      const groupProjects = db('projects').where('group_id', user.group_id ?? null).select('id');
+      const inGroup = (w) => (table === 'projects'
+        ? w.where('group_id', user.group_id ?? null)
+        : w.whereIn('project_id', groupProjects));
+      q.where((changed) => {
+        changed.where('server_updated_at', '>', since).andWhere(inGroup);
+        if (initial) changed.andWhere('is_deleted', false);
+      });
+      if (fullGroupPull && user.group_id && !initial) {
+        q.orWhere((g) => g.where('is_deleted', false).andWhere(inGroup));
       }
     } else {
       q.where('server_updated_at', '>', since).andWhere('user_id', user.id);

@@ -256,7 +256,15 @@ class _GroupMaterialsTabState extends State<_GroupMaterialsTab> {
         fileName: m.fileName.isEmpty ? m.title : m.fileName,
         bytes: bytes,
       );
-      if (saved != null && mounted) _snack(l10n.group_materialsDownloadDone);
+      // In a browser the file goes to «Downloads» and no path comes back:
+      // still say that something happened.
+      if (mounted && (saved != null || kIsWeb)) {
+        _snack(
+          kIsWeb
+              ? l10n.group_materialsDownloadStarted
+              : l10n.group_materialsDownloadDone,
+        );
+      }
     } catch (_) {
       if (mounted) _snack(l10n.group_materialsDownloadFailed);
     } finally {
@@ -413,6 +421,7 @@ class _GroupMaterialsTabState extends State<_GroupMaterialsTab> {
                             if (m.uploaderName.isNotEmpty) m.uploaderName,
                             formatFileSize(l10n, locale, m.fileSize),
                           ].join(' · '),
+                          leading: const Icon(Icons.download_outlined),
                           onTap: () => _download(m),
                           trailing: _busyIds.contains(m.id)
                               ? const SizedBox.square(
@@ -620,8 +629,13 @@ class _LmsMaterialsTab extends StatelessWidget {
                         trailing: m.url == null
                             ? null
                             : const Icon(Icons.open_in_new, size: 18),
+                        // A row without a link still answers a tap.
                         onTap: m.url == null
-                            ? null
+                            ? () => ScaffoldMessenger.of(context)
+                                ..hideCurrentSnackBar()
+                                ..showSnackBar(SnackBar(
+                                  content: Text(l10n.group_materialsLmsNoLink),
+                                ))
                             : () => _open(context, m.url!),
                       ),
                   ],

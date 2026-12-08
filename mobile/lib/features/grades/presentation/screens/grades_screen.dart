@@ -92,10 +92,15 @@ class _GradesScreenState extends State<GradesScreen> {
             title: Text(l10n.grades_title),
             actions: [
               if (hasCourses)
-                IconButton(
+                // Labelled: the icon alone does not say «analytics».
+                TextButton.icon(
                   key: const ValueKey('grades_analytics'),
-                  tooltip: l10n.analytics_open,
-                  icon: const Icon(Icons.insights_outlined),
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                  ),
+                  icon: const Icon(Icons.insights_outlined, size: 20),
+                  label: Text(l10n.analytics_open),
                   onPressed: _openAnalytics,
                 ),
               if (hasCourses && _canImport)
@@ -168,6 +173,9 @@ class _GradesScreenState extends State<GradesScreen> {
             gpa: gpa(currentScores),
             scholarship: scholarshipFor(currentScores),
             lastImport: lastImport,
+            countedCourses:
+                currentScores.where((s) => courseTotal(s) != null).length,
+            totalCourses: currentScores.length,
           ),
           _header(l10n.grades_currentSemester),
           if (current.isEmpty)

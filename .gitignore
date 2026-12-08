@@ -52,3 +52,6 @@ mobile/lib/l10n/generated/
 
 # Release APK copied for installing on a phone
 /StudyPlan.apk
+
+# Archive of the ported college project (354 MB, over GitHub's 100 MB limit); the unpacked copy is committed
+cursach akosi/cursach.zip

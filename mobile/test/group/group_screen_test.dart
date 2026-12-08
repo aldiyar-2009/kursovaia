@@ -112,7 +112,8 @@ void main() {
   for (final dark in [false, true]) {
     testWidgets('group shows code and members, invite text has the link '
         '(${dark ? 'dark' : 'light'})', (tester) async {
-      usePhoneSize(tester);
+      // Tall enough for the whole screen: the tool rows now carry hints.
+      usePhoneSize(tester, const Size(360, 1200));
       SharedPreferences.setMockInitialValues({});
       final db = AppDatabase(NativeDatabase.memory());
       final api = fakeApi({
@@ -143,6 +144,9 @@ void main() {
       expect(find.text('вы'), findsOneWidget);
       expect(find.text('2 участника'), findsOneWidget);
       expect(find.text('Материалы группы'), findsOneWidget);
+      // Each tool says what it is for.
+      expect(find.text('Найти время для встречи, когда ни у кого нет пар'), findsOneWidget);
+      expect(find.text('Разделить группу на команды по навыкам и свободному времени'), findsOneWidget);
       expect(tester.takeException(), isNull);
       // Same group as the caller already had: no change reported.
       expect(changed, isNull);

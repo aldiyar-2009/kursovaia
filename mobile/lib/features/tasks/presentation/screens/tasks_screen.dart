@@ -6,6 +6,8 @@ import 'package:studyplan/core/database/app_database.dart';
 import 'package:studyplan/core/database/task_dao.dart';
 import 'package:studyplan/core/theme/app_theme.dart';
 import 'package:studyplan/core/theme/theme_ext.dart';
+import 'package:studyplan/core/utils/due_format.dart';
+import 'package:studyplan/core/widgets/ui/app_sheet.dart';
 import 'package:studyplan/core/widgets/ui/content_column.dart';
 import 'package:studyplan/core/widgets/ui/empty_state.dart';
 import 'package:studyplan/core/widgets/ui/filter_chips.dart';
@@ -57,11 +59,48 @@ class _TasksScreenState extends State<TasksScreen> {
   TaskFilter _filter = TaskFilter.all;
   TaskGroupInfo? _group;
 
+  /// Search by title or subject on top of the selected filter.
+  bool _searching = false;
+  String _query = '';
+  final _searchController = TextEditingController();
+  final _searchFocus = FocusNode();
+
   @override
   void initState() {
     super.initState();
     _group = TaskGroupInfo.fromJson(widget.group);
     _reloadGroup();
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    _searchFocus.dispose();
+    super.dispose();
+  }
+
+  void _toggleSearch() {
+    setState(() {
+      _searching = !_searching;
+      if (!_searching) {
+        _searchController.clear();
+        _query = '';
+      }
+    });
+    // `autofocus` is not enough: the tapped icon button holds the focus
+    // (web, desktop), so the field must ask for it.
+    if (_searching) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _searching) _searchFocus.requestFocus();
+      });
+    }
+  }
+
+  bool _matchesQuery(TaskListItem item) {
+    final q = _query.trim().toLowerCase();
+    if (q.isEmpty) return true;
+    return item.title.toLowerCase().contains(q) ||
+        (item.context ?? '').toLowerCase().contains(q);
   }
 
   @override
@@ -176,6 +215,39 @@ class _TasksScreenState extends State<TasksScreen> {
     }
   }
 
+  /// An LMS deadline without a link cannot be opened or edited here.
+  void _showLmsInfo(TaskListItem item, DateTime now) {
+    final l10n = context.l10n;
+    final due = item.due;
+    final course = item.context?.trim();
+    showAppSheet<void>(
+      context,
+      title: item.title,
+      builder: (ctx) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (course != null && course.isNotEmpty)
+            Text(course, style: ctx.text.bodyMedium),
+          if (due != null) ...[
+            const SizedBox(height: 4),
+            Text(
+              '${l10n.tasks_due}: ${formatDue(ctx, due, now: now)}',
+              style: ctx.text.bodyMedium,
+            ),
+          ],
+          const SizedBox(height: 12),
+          Text(
+            l10n.tasks_lmsInfo,
+            style: ctx.text.bodySmall!.copyWith(
+              color: ctx.palette.textSecondary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
@@ -183,6 +255,12 @@ class _TasksScreenState extends State<TasksScreen> {
       appBar: ContentAppBar(
         title: Text(l10n.tasks_title),
         actions: [
+          IconButton(
+            key: const ValueKey('tasks-search-toggle'),
+            tooltip: _searching ? l10n.tasks_searchClose : l10n.tasks_search,
+            icon: Icon(_searching ? Icons.close : Icons.search),
+            onPressed: _toggleSearch,
+          ),
           IconButton(
             tooltip: l10n.tasks_newTask,
             icon: const Icon(Icons.add),
@@ -195,6 +273,28 @@ class _TasksScreenState extends State<TasksScreen> {
           final width = constraints.maxWidth;
           return Column(
             children: [
+              if (_searching)
+                Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    contentInset(width),
+                    4,
+                    contentInset(width),
+                    0,
+                  ),
+                  child: TextField(
+                    key: const ValueKey('tasks-search-field'),
+                    controller: _searchController,
+                    focusNode: _searchFocus,
+                    autofocus: true,
+                    textInputAction: TextInputAction.search,
+                    style: context.text.bodyMedium,
+                    decoration: InputDecoration(
+                      hintText: l10n.tasks_searchHint,
+                      prefixIcon: const Icon(Icons.search, size: 20),
+                    ),
+                    onChanged: (v) => setState(() => _query = v),
+                  ),
+                ),
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 8),
                 child: FilterChipsRow<TaskFilter>(
@@ -277,10 +377,17 @@ class _TasksScreenState extends State<TasksScreen> {
     double width,
   ) {
     final now = widget.clock();
-    final visible = all
+    final filtered = all
         .where((i) => i.matches(_filter, widget.userId))
         .toList();
-    if (visible.isEmpty) return _emptyFor(context, all);
+    if (filtered.isEmpty) return _emptyFor(context, all);
+    final visible = filtered.where(_matchesQuery).toList();
+    if (visible.isEmpty) {
+      return EmptyState(
+        title: context.l10n.tasks_searchEmptyTitle,
+        message: context.l10n.tasks_searchEmptyMessage,
+      );
+    }
 
     final Map<String, List<TaskListItem>> sections;
     final l10n = context.l10n;
@@ -344,7 +451,10 @@ class _TasksScreenState extends State<TasksScreen> {
     VoidCallback? onTap;
     if (item.isLms) {
       final url = item.lmsEvent!.url;
-      if (url != null && url.isNotEmpty) onTap = () => _openLms(item.lmsEvent!);
+      // Without a link the row still answers a tap: it says what it is.
+      onTap = url != null && url.isNotEmpty
+          ? () => _openLms(item.lmsEvent!)
+          : () => _showLmsInfo(item, now);
     } else {
       onTap = () => _openEditor(taskId: item.id);
     }
@@ -384,7 +494,10 @@ class _TasksScreenState extends State<TasksScreen> {
         }
         return EmptyState(
           title: l10n.tasks_emptyTitle,
-          message: l10n.tasks_emptyMessage,
+          // The college edition has no LMS to import from.
+          message: widget.collegeAssignments != null
+              ? l10n.tasks_emptyMessageCollege
+              : l10n.tasks_emptyMessage,
           actionLabel: l10n.tasks_newTask,
           onAction: create,
         );

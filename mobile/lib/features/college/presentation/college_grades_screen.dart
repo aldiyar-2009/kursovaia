@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:studyplan/core/theme/theme_ext.dart';
@@ -11,6 +13,7 @@ import 'package:studyplan/features/college/data/college_models.dart';
 import 'package:studyplan/features/college/data/college_repository.dart';
 import 'package:studyplan/features/college/domain/college_analytics.dart';
 import 'package:studyplan/features/grades/presentation/grades_presentation.dart';
+import 'package:studyplan/l10n/generated/app_localizations.dart';
 
 /// Tone of a 100-point college mark or average.
 StatusTone collegeTone(double value) {
@@ -25,7 +28,16 @@ class CollegeGradesScreen extends StatefulWidget {
   final CollegeRepository? repository;
   final VoidCallback? onSignIn;
 
-  const CollegeGradesScreen({super.key, this.repository, this.onSignIn});
+  /// Demo account: its journal is stored on the server and is never loaded
+  /// from SmartNation, so an empty one means the demo was cleared.
+  final bool isDemo;
+
+  const CollegeGradesScreen({
+    super.key,
+    this.repository,
+    this.onSignIn,
+    this.isDemo = false,
+  });
 
   @override
   State<CollegeGradesScreen> createState() => _CollegeGradesScreenState();
@@ -35,6 +47,9 @@ class _CollegeGradesScreenState extends State<CollegeGradesScreen> {
   SnSnapshot? _snapshot;
   bool _fromCache = false;
   bool _loading = true;
+
+  /// A «refresh from SmartNation» request is running.
+  bool _refreshing = false;
 
   @override
   void initState() {
@@ -48,18 +63,43 @@ class _CollegeGradesScreenState extends State<CollegeGradesScreen> {
       setState(() => _loading = false);
       return;
     }
+    if (_loading && refresh) return;
     if (_snapshot == null) {
       final cached = await repo.cachedSnapshot();
       if (mounted && cached != null) setState(() => _snapshot = cached);
     }
-    if (mounted) setState(() => _loading = true);
+    if (!mounted) return;
+    final l10n = context.l10n;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final before = _snapshot?.syncedAt;
+    setState(() {
+      _loading = true;
+      _refreshing = refresh;
+    });
     final result = await repo.loadSnapshot(refresh: refresh);
     if (!mounted) return;
     setState(() {
       _snapshot = result.snapshot ?? _snapshot;
       _fromCache = result.fromCache;
       _loading = false;
+      _refreshing = false;
     });
+    if (!refresh) return;
+    // The request takes several seconds: say how it ended.
+    final String message;
+    if (result.fromCache) {
+      message = l10n.college_refreshFailed;
+    } else if (result.snapshot == null) {
+      return; // the empty state explains itself
+    } else if (before != null && result.snapshot!.syncedAt == before) {
+      // The server re-reads SmartNation at most once a minute.
+      message = l10n.college_refreshRecent;
+    } else {
+      message = l10n.college_refreshDone;
+    }
+    messenger
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
   }
 
   void _openSubject(SnSubject subject) {
@@ -77,7 +117,9 @@ class _CollegeGradesScreenState extends State<CollegeGradesScreen> {
       appBar: ContentAppBar(
         title: Text(l10n.grades_title),
         actions: [
-          if (widget.repository != null)
+          // A cleared demo has nothing to refresh: no SmartNation account.
+          if (widget.repository != null &&
+              !(widget.isDemo && _snapshot == null && !_loading))
             _loading
                 ? const Padding(
                     padding: EdgeInsets.all(14),
@@ -111,6 +153,12 @@ class _CollegeGradesScreenState extends State<CollegeGradesScreen> {
     final snap = _snapshot;
     if (snap == null) {
       if (_loading) return const Center(child: CircularProgressIndicator());
+      if (widget.isDemo) {
+        return EmptyState(
+          title: l10n.college_demoClearedTitle,
+          message: l10n.college_demoClearedMessage,
+        );
+      }
       return EmptyState(
         title: l10n.college_gradesEmptyTitle,
         message: l10n.college_gradesEmptyMessage,
@@ -123,7 +171,10 @@ class _CollegeGradesScreenState extends State<CollegeGradesScreen> {
       child: LayoutBuilder(
         builder: (context, constraints) => ListView(
           padding: contentPadding(constraints.maxWidth, top: 8, bottom: 32),
-          children: _content(context, snap),
+          children: [
+            if (_refreshing) const _RefreshingNote(),
+            ..._content(context, snap),
+          ],
         ),
       ),
     );
@@ -248,6 +299,15 @@ class _CollegeGradesScreenState extends State<CollegeGradesScreen> {
         ChartCard(
           title: l10n.college_absencesBySubject,
           child: BarList(
+            // A fixed floor for the scale: a single absence is a short
+            // bar, not a full-width one.
+            max: math.max(
+              kAbsenceScaleFloor,
+              absences.fold<double>(
+                0,
+                (m, s) => s.absences > m ? s.absences.toDouble() : m,
+              ),
+            ),
             bars: [
               for (final s in absences)
                 ChartBar(s.name, s.absences.toDouble(), color: p.warning),
@@ -270,14 +330,10 @@ class _CollegeGradesScreenState extends State<CollegeGradesScreen> {
             ])
               ListRow(
                 title: s.name,
-                subtitle: [
-                  if (s.teacher != null && s.teacher!.isNotEmpty) s.teacher!,
-                  l10n.college_gradesCount(
-                    s.grades.where((g) => g.value != null).length,
-                  ),
-                ].join(' · '),
+                subtitle: subjectRowSubtitle(l10n, s, snap.subjects),
+                // No marks yet is not an error: a plain chevron, no dash.
                 trailing: s.average == null
-                    ? Text(l10n.grades_scoreEmpty)
+                    ? const ListRowChevron()
                     : StatusLabel(
                         text: formatScore(s.average!),
                         tone: collegeTone(s.average!),
@@ -287,6 +343,53 @@ class _CollegeGradesScreenState extends State<CollegeGradesScreen> {
           ],
         ),
     ];
+  }
+}
+
+/// Second line of a subject row: the kind of training goes first when the
+/// journal has several subjects with this name (theory and production
+/// training of one module), then the teacher and the number of marks.
+String subjectRowSubtitle(
+  AppLocalizations l10n,
+  SnSubject subject,
+  List<SnSubject> all,
+) {
+  final kind = subject.kind?.trim() ?? '';
+  final teacher = subject.teacher?.trim() ?? '';
+  final marks = subject.grades.where((g) => g.value != null).length;
+  return [
+    if (kind.isNotEmpty && hasNamesake(subject, all)) kind,
+    if (teacher.isNotEmpty) teacher,
+    marks == 0 ? l10n.college_noMarksYet : l10n.college_gradesCount(marks),
+  ].join(' · ');
+}
+
+/// Thin progress line with a caption for the whole «refresh» request.
+class _RefreshingNote extends StatelessWidget {
+  const _RefreshingNote();
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return Padding(
+      key: const ValueKey('college_refreshing'),
+      padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          LinearProgressIndicator(
+            minHeight: 2,
+            color: p.accent,
+            backgroundColor: p.border,
+          ),
+          const SizedBox(height: 6),
+          Text(
+            context.l10n.college_refreshing,
+            style: context.text.bodySmall!.copyWith(color: p.textSecondary),
+          ),
+        ],
+      ),
+    );
   }
 }
 
@@ -362,7 +465,7 @@ class CollegeSubjectScreen extends StatelessWidget {
                           DateFormat('d MMMM', locale).format(g.day!),
                         if (g.isExam) l10n.college_exam,
                       ].join(' · '),
-                      trailing: _Mark(grade: g),
+                      trailing: CollegeMark(grade: g),
                     ),
                 ],
               ),
@@ -373,10 +476,11 @@ class CollegeSubjectScreen extends StatelessWidget {
   }
 }
 
-class _Mark extends StatelessWidget {
+/// One journal mark: the number in its tone, or «Н» for an absence.
+class CollegeMark extends StatelessWidget {
   final SnGrade grade;
 
-  const _Mark({required this.grade});
+  const CollegeMark({super.key, required this.grade});
 
   @override
   Widget build(BuildContext context) {

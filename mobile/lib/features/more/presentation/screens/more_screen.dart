@@ -42,9 +42,9 @@ class MoreScreen extends StatelessWidget {
   final VoidCallback? onOpenGroup;
 
   /// Demo data was cleared on the server (profile); the shell resyncs.
-  final VoidCallback? onDemoCleared;
+  final Future<void> Function()? onDemoCleared;
 
-  /// College: no LMS import and no AITU campus map.
+  /// College: no LMS import (the campus map is shared: same campus).
   final AppEdition edition;
 
   const MoreScreen({
@@ -189,6 +189,7 @@ class MoreScreen extends StatelessWidget {
                       db: db,
                       repository: EventsRepository(apiClient),
                       userId: user['id'] as String,
+                      isCollege: college,
                     ),
                   ),
                 ),
@@ -203,18 +204,19 @@ class MoreScreen extends StatelessWidget {
                     ),
                   ),
                 ),
-                if (!college)
-                  ListRow(
-                    title: l10n.nav_campusMap,
-                    trailing: const ListRowChevron(),
-                    onTap: () => _push(
-                      context,
-                      Scaffold(
-                        appBar: AppBar(title: Text(l10n.nav_campusMap)),
-                        body: const CampusMapScreen(),
-                      ),
+                // The college is on the same AITU campus.
+                ListRow(
+                  key: const ValueKey('more_campus_map'),
+                  title: l10n.nav_campusMap,
+                  trailing: const ListRowChevron(),
+                  onTap: () => _push(
+                    context,
+                    Scaffold(
+                      appBar: AppBar(title: Text(l10n.nav_campusMap)),
+                      body: const CampusMapScreen(),
                     ),
                   ),
+                ),
               ],
             ),
           ],

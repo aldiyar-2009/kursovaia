@@ -31,7 +31,11 @@ class ScheduleExchangeScreen extends StatefulWidget {
 class _ScheduleExchangeScreenState extends State<ScheduleExchangeScreen> {
   bool _import = false;
   String? _exported;
-  bool _hasLessons = false;
+  int _lessonCount = 0;
+  bool get _hasLessons => _lessonCount > 0;
+
+  /// The raw JSON is for the curious: hidden until asked for.
+  bool _showCode = false;
   final _input = TextEditingController();
   DateTime _validFrom = DateTime.now();
   bool _busy = false;
@@ -63,7 +67,7 @@ class _ScheduleExchangeScreenState extends State<ScheduleExchangeScreen> {
     if (!mounted) return;
     setState(() {
       _exported = json;
-      _hasLessons = lessons.isNotEmpty;
+      _lessonCount = lessons.length;
     });
   }
 
@@ -158,24 +162,14 @@ class _ScheduleExchangeScreenState extends State<ScheduleExchangeScreen> {
       return [Text(l10n.exchange_empty, style: context.text.bodyMedium)];
     }
     return [
-      Text(l10n.exchange_exportHint, style: context.text.bodySmall),
-      const SizedBox(height: 12),
-      Container(
-        constraints: const BoxConstraints(maxHeight: 320),
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: p.surfaceMuted,
-          borderRadius: BorderRadius.circular(AppRadius.md),
-          border: Border.all(color: p.border),
-        ),
-        child: SingleChildScrollView(
-          child: SelectableText(
-            json,
-            style: context.text.bodySmall!.copyWith(fontFamily: 'monospace'),
-          ),
-        ),
+      Text(
+        l10n.exchange_ready(_lessonCount),
+        key: const ValueKey('exchange_ready'),
+        style: context.text.bodyLarge,
       ),
-      const SizedBox(height: 12),
+      const SizedBox(height: 4),
+      Text(l10n.exchange_exportHint, style: context.text.bodySmall),
+      const SizedBox(height: 16),
       Row(
         children: [
           Expanded(
@@ -195,6 +189,33 @@ class _ScheduleExchangeScreenState extends State<ScheduleExchangeScreen> {
           ),
         ],
       ),
+      const SizedBox(height: 8),
+      Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: TextButton(
+          key: const ValueKey('exchange_toggle_code'),
+          onPressed: () => setState(() => _showCode = !_showCode),
+          child: Text(
+            _showCode ? l10n.exchange_hideCode : l10n.exchange_showCode,
+          ),
+        ),
+      ),
+      if (_showCode)
+        Container(
+          constraints: const BoxConstraints(maxHeight: 320),
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: p.surfaceMuted,
+            borderRadius: BorderRadius.circular(AppRadius.md),
+            border: Border.all(color: p.border),
+          ),
+          child: SingleChildScrollView(
+            child: SelectableText(
+              json,
+              style: context.text.bodySmall!.copyWith(fontFamily: 'monospace'),
+            ),
+          ),
+        ),
     ];
   }
 

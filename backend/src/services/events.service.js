@@ -46,14 +46,21 @@ const REG_HOSTS = /forms\.gle|forms\.cloud\.microsoft|forms\.office|docs\.google
 
 /** Finds a date (day, month, year?) in a line. */
 export function findDate(s) {
-  let m = s.match(/\b(\d{1,2})\.(\d{1,2})(?:\.(\d{2,4}))?\b/);
+  // «01.11», «01.11.2026». The month has two digits and the match is not a piece of a
+  // longer dotted or alphanumeric token: a room «С1.3.264L» or a version «1.3» is not a date
+  // (JS `\b` is ASCII-only, so a Cyrillic letter before the digit would not stop it).
+  let m = s.match(/(?<![\p{L}\p{N}.])(\d{1,2})\.(\d{2})(?:\.(\d{4}|\d{2}))?(?![\p{L}\p{N}]|\.\d)/u);
   if (m && +m[2] >= 1 && +m[2] <= 12 && +m[1] >= 1 && +m[1] <= 31) {
     const y = m[3] ? (m[3].length === 2 ? 2000 + +m[3] : +m[3]) : null;
     return { d: +m[1], mo: +m[2], y };
   }
-  // «5 ноября», «1 қараша 2026», «4 Nov»
-  m = s.match(new RegExp(`\\b(\\d{1,2})\\s+${MONTH_WORD}(?:\\s+(\\d{4}))?`, 'u'));
-  if (m && monthNo(m[2])) return { d: +m[1], mo: monthNo(m[2]), y: m[3] ? +m[3] : null };
+  // Kazakh order «2026 жылғы 2 қарашада»: the year comes first.
+  m = s.match(new RegExp(`(?<!\\d)(\\d{4})\\s+жыл\\S*\\s+(\\d{1,2})\\s+${MONTH_WORD}`, 'u'));
+  if (m && monthNo(m[3])) return { d: +m[2], mo: monthNo(m[3]), y: +m[1] };
+  // «5 ноября», «1 қараша 2026», «4 Nov»; a number before another word («40 волонтёров») is skipped.
+  for (const dm of s.matchAll(new RegExp(`(?<![\\p{L}\\p{N}])(\\d{1,2})\\s+${MONTH_WORD}(?:\\s+(\\d{4}))?`, 'gu'))) {
+    if (monthNo(dm[2]) && +dm[1] >= 1 && +dm[1] <= 31) return { d: +dm[1], mo: monthNo(dm[2]), y: dm[3] ? +dm[3] : null };
+  }
   // «Nov 4», «November 1, 2026»
   m = s.match(new RegExp(`${MONTH_WORD}\\s+(\\d{1,2})(?:,?\\s+(\\d{4}))?\\b`, 'u'));
   if (m && monthNo(m[1])) return { d: +m[2], mo: monthNo(m[1]), y: m[3] ? +m[3] : null };
@@ -92,6 +99,41 @@ const stripEmoji = (s) => s
   .replace(/^[\s|:–—-]+/, '')
   .trim();
 
+// Openers that say nothing about the event: «ВНИМАНИЕ, СТУДЕНТЫ AITU!», «Уважаемые студенты!»,
+// «Добрый день!» (ru / kk / en). Each matches only a short opener that ends with punctuation,
+// so a heading like «Внимание к деталям: мастер-класс» is left alone.
+const OPENERS = [
+  /^(внимание|важно|attention|назар\s+аударыңыз(дар)?)(\s*[,:]\s*[^.!?…\n]{0,40})?[!.…:]+\s*/iu,
+  /^(уважаемы[ей]|дорог(ие|ой|ая)|құрметті|қадірлі|dear)\s+[^.!?…\n]{1,80}?[!,:]+\s*/iu,
+  /^(добрый\s+(день|вечер)|доброе\s+утро|здравствуйте|всем\s+привет|привет|сәлеметсіздер\s+ме|сәлем|қайырлы\s+(күн|кеш|таң)|hello|hi|good\s+(morning|afternoon|evening))(\s*,\s*[^.!?…\n]{0,40})?[!.…,]+\s*/iu,
+];
+/** A line that only carries the date, time or place. */
+const FIELD_LINE = /^\s*(📅|📆|🗓|⏰|📍|[🕐-🕧])/u;
+
+function withoutOpeners(line) {
+  let text = stripEmoji(line);
+  for (let pass = 0; pass < 3; pass += 1) {
+    const before = text;
+    for (const re of OPENERS) text = text.replace(re, '');
+    if (text === before) break;
+  }
+  return text.trim();
+}
+
+/**
+ * Title of a post: its first line that says something — greetings and «attention» openers
+ * are dropped, date/time/place lines are skipped. Nothing is made up: when the post has
+ * nothing else, the first line is used as it is.
+ */
+export function eventTitle(lines) {
+  for (const line of lines) {
+    if (FIELD_LINE.test(line)) continue;
+    const text = withoutOpeners(line);
+    if (text.length >= 3) return text[0].toUpperCase() + text.slice(1);
+  }
+  return stripEmoji(lines[0] ?? '');
+}
+
 /** Parses a post text. Returns null when it is not an event. `starts_at` is an ISO string. */
 export function extractEventInfo(text, links, postedAt) {
   const lines = String(text || '')
@@ -102,11 +144,16 @@ export function extractEventInfo(text, links, postedAt) {
 
   const dateLines = lines.filter((l) => DATE_LINE.test(l));
   let date = null;
-  for (const l of [...dateLines, ...lines]) if ((date = findDate(l))) break;
+  let dateLine = null;
+  for (const l of [...dateLines, ...lines]) {
+    if ((date = findDate(l))) { dateLine = l; break; }
+  }
   if (!date) return null;
 
+  // The time is looked for on the date lines, on the line the date came from
+  // («… 2 қарашада сағат 14:00-де …») and on lines marked as time.
   let time = null;
-  for (const l of [...dateLines, ...lines.filter((x) => TIME_LINE.test(x))]) if ((time = findTime(l))) break;
+  for (const l of [...dateLines, dateLine, ...lines.filter((x) => TIME_LINE.test(x))]) if ((time = findTime(l))) break;
 
   const year = date.y || inferYear(date.d, date.mo, postedAt);
   const ymd = `${year}-${String(date.mo).padStart(2, '0')}-${String(date.d).padStart(2, '0')}`;
@@ -119,8 +166,10 @@ export function extractEventInfo(text, links, postedAt) {
   if (placeLine) {
     const part = placeLine.split('|').find((p) => PLACE_LINE.test(p)) || placeLine;
     place = stripEmoji(part)
-      .replace(/^(кабинет|место|локация|өтетін орны|location|venue|орны)\s*:\s*/i, '')
+      .replace(/^(кабинет|место|места|локации|локация|адрес|өтетін орны|мекенжайы|location|venue|address|орны)\s*:\s*/i, '')
       .trim() || null;
+    // «📍 Локации:» with the list somewhere below: a bare label is not a place.
+    if (place && /:$/.test(place)) place = null;
   }
 
   const link = links.find((h) => REG_HOSTS.test(h))
@@ -128,7 +177,7 @@ export function extractEventInfo(text, links, postedAt) {
     || null;
 
   return {
-    title: stripEmoji(lines[0]).slice(0, 200) || 'Мероприятие',
+    title: eventTitle(lines).slice(0, 200) || 'Мероприятие',
     starts_at: startsAt.toISOString(),
     has_time: Boolean(time),
     place: place ? place.slice(0, 200) : null,

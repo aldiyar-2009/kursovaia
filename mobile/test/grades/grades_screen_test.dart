@@ -143,6 +143,68 @@ void main() {
     await _dispose(tester, db);
   });
 
+  testWidgets('the course card and the analytics name the same final score', (tester) async {
+    // Admission 81: the total reaches 50 with a final of 3.5, but the exam
+    // itself needs 50. Both screens must say «нужно 50.0».
+    final db = await _pump(
+      tester,
+      size: const Size(400, 1600),
+      seed: (db) => _course(db, 'c1', 'Databases', midterm: 80, endterm: 82),
+    );
+
+    await tester.tap(find.byKey(const ValueKey('grades_analytics')));
+    await _settle(tester);
+    await tester.pumpAndSettle();
+    // (90 - 0.6 * 81) / 0.4 = 103.5 -> unreachable; 80 needs 78.5.
+    expect(
+      find.text('Сдать: нужно 50.0 · на 80+: нужно 78.5 · на 90+: недостижимо'),
+      findsOneWidget,
+    );
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Databases'));
+    await _settle(tester);
+    expect(find.text('нужно 50.0'), findsOneWidget);
+    expect(find.text('недостижимо'), findsOneWidget);
+    expect(find.byKey(const ValueKey('grades-need-provisional')), findsNothing);
+
+    await _dispose(tester, db);
+  });
+
+  testWidgets('with only a midterm the forecast is marked provisional', (tester) async {
+    final db = await _pump(
+      tester,
+      size: const Size(400, 1600),
+      seed: (db) => _course(db, 'c1', 'Physics', midterm: 80),
+    );
+
+    await tester.tap(find.text('Physics'));
+    await _settle(tester);
+
+    expect(find.byKey(const ValueKey('grades-need-provisional')), findsOneWidget);
+    // 90+ is not «unreachable» while the endterm is unknown.
+    expect(find.text('недостижимо'), findsNothing);
+    expect(find.text('пока неизвестно'), findsOneWidget);
+
+    await _dispose(tester, db);
+  });
+
+  testWidgets('the summary says how many courses the average covers', (tester) async {
+    final db = await _pump(
+      tester,
+      seed: (db) async {
+        await _course(db, 'c1', 'Calculus', midterm: 80, endterm: 90, finalExam: 90);
+        await _course(db, 'c2', 'Physics', midterm: 70);
+        await _course(db, 'c3', 'History');
+      },
+    );
+
+    expect(find.text('по 1 из 3 курсов'), findsNWidgets(2));
+
+    await _dispose(tester, db);
+  });
+
   testWidgets('course without total shows «нет оценки» and is not averaged',
       (tester) async {
     final db = await _pump(

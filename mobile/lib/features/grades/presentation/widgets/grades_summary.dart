@@ -13,12 +13,19 @@ class GradesSummary extends StatelessWidget {
   final ScholarshipStatus scholarship;
   final DateTime? lastImport;
 
+  /// How many of the semester's courses have a total (the figures count only
+  /// those) and how many courses there are; shown when they differ.
+  final int countedCourses;
+  final int totalCourses;
+
   const GradesSummary({
     super.key,
     required this.average,
     required this.gpa,
     required this.scholarship,
     required this.lastImport,
+    this.countedCourses = 0,
+    this.totalCourses = 0,
   });
 
   @override
@@ -32,6 +39,10 @@ class GradesSummary extends StatelessWidget {
     );
     // Why a figure is «—»: averages count only courses with a total.
     final noTotals = l10n.grades_summaryNoTotals;
+    // …and say so when only some of the courses are counted.
+    final partial = countedCourses > 0 && countedCourses < totalCourses
+        ? l10n.grades_summaryPartial(countedCourses, totalCourses)
+        : null;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -49,7 +60,7 @@ class GradesSummary extends StatelessWidget {
                 Expanded(
                   child: _Stat(
                     label: l10n.grades_average,
-                    caption: average == null ? noTotals : null,
+                    caption: average == null ? noTotals : partial,
                     child: Text(
                       average == null
                           ? l10n.grades_scoreEmpty
@@ -62,7 +73,7 @@ class GradesSummary extends StatelessWidget {
                 Expanded(
                   child: _Stat(
                     label: l10n.grades_gpaSemester,
-                    caption: gpa == null ? noTotals : null,
+                    caption: gpa == null ? noTotals : partial,
                     child: Text(
                       gpa == null ? l10n.grades_scoreEmpty : formatGpa(gpa!),
                       style: valueStyle,

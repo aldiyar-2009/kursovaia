@@ -1,0 +1,35 @@
+{
+  "name": "studyplan-server",
+  "version": "1.0.0",
+  "description": "StudyPlan backend: Express + Knex + PostgreSQL (offline-first sync server)",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "nodemon src/server.js",
+    "migrate": "knex migrate:latest",
+    "migrate:rollback": "knex migrate:rollback",
+    "migrate:status": "knex migrate:status",
+    "test": "node --test test/*.test.js",
+    "import:timetable": "node scripts/importTimetable.js",
+    "events:refresh": "node scripts/refreshEvents.js"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "cheerio": "^1.2.0",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.5",
+    "exceljs": "^4.4.0",
+    "express": "^4.19.2",
+    "helmet": "^7.1.0",
+    "jsonwebtoken": "^9.0.2",
+    "knex": "^3.1.0",
+    "multer": "^2.5.0",
+    "node-cron": "^4.6.0",
+    "pg": "^8.12.0"
+  },
+  "devDependencies": {
+    "nodemon": "^3.1.4",
+    "supertest": "^7.3.1"
+  }
+}

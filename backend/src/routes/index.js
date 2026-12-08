@@ -2,7 +2,9 @@ import { Router } from 'express';
 import * as admin from '../controllers/admin.controller.js';
 import * as auth from '../controllers/auth.controller.js';
 import * as college from '../controllers/college.controller.js';
+import * as coordination from '../controllers/coordination.controller.js';
 import * as materials from '../controllers/materials.controller.js';
+import * as polls from '../controllers/polls.controller.js';
 import { sync } from '../controllers/sync.controller.js';
 import { requireAdmin, requireAuth } from '../middleware/auth.js';
 import { rateLimit } from '../middleware/rate-limit.js';
@@ -46,6 +48,18 @@ router.get('/materials', requireAuth, materials.list);
 router.post('/materials/upload', requireAuth, materials.upload.single('file'), materials.create);
 router.delete('/materials/:id', requireAuth, materials.remove);
 router.get('/files/:name', requireAuth, materials.downloadFile);
+
+// Group coordination: common free time and team suggestions (computed from members' timetables)
+// Rate-limited: repeated queries with different member sets could narrow down a timetable.
+router.post('/groups/free-time', requireAuth, rateLimit({ windowMs: 10 * 60_000, max: 60 }), coordination.freeTime);
+router.post('/groups/teams/suggest', requireAuth, coordination.suggestTeams);
+
+// Group polls
+router.get('/polls', requireAuth, polls.list);
+router.post('/polls', requireAuth, polls.create);
+router.post('/polls/:id/vote', requireAuth, polls.vote);
+router.post('/polls/:id/close', requireAuth, polls.close);
+router.delete('/polls/:id', requireAuth, polls.remove);
 
 // Announcements published from the admin panel (public: shown in guest mode too)
 router.get('/announcements', admin.publishedAnnouncements);

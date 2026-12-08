@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import ExcelJS from 'exceljs';
@@ -11,6 +12,9 @@ import { badRequest } from '../utils/http-error.js';
  * Sheet layout: a row "Группа ПО2501" above the header "Дни недели | Пара | Время |
  * Дисциплина | Преподаватель | аудитория". Every group has its own block of columns
  * (usually 6, sometimes 4 — without time and room). The weekday is a merged cell.
+ * Electives sheets stack the blocks under each other ("Группа …" rows further down,
+ * pair column "Факультатив"); a block without a header row of its own uses the
+ * nearest header above it in the same columns.
  *
  * Shifts: morning — pairs I–IV, afternoon — pairs 0, I–III. When a cell has no time,
  * it is taken from the bell schedule (BELLS).
@@ -56,41 +60,70 @@ function dayOfWeek(s) {
   return null;
 }
 
+const isHeader = (cell) => /^Дни недели/i.test(text(cell));
+const isGroup = (cell) => /^Группа/i.test(text(cell));
+
 /** Parses one sheet: [{group_name, day_of_week, pair_no, start_time, end_time, subject, teacher, room}]. */
 export function parseWorksheet(ws) {
-  // 1. Header row (contains "Дни недели").
-  let headerRow = null;
-  for (let r = 1; r <= Math.min(ws.rowCount, 10) && !headerRow; r += 1) {
-    ws.getRow(r).eachCell((c) => {
-      if (/^Дни недели/i.test(text(c))) headerRow = r;
-    });
-  }
-  if (!headerRow) return [];
+  const lastCol = ws.columnCount;
+  const lastRow = ws.rowCount;
 
-  // 2. Column blocks: each one starts with "Дни недели".
-  const header = ws.getRow(headerRow);
-  const starts = [];
-  for (let c = 1; c <= ws.columnCount; c += 1) if (/^Дни недели/i.test(text(header.getCell(c)))) starts.push(c);
+  // 1. Header rows ("Дни недели") and the columns where their blocks start.
+  const headers = [];
+  for (let r = 1; r <= lastRow; r += 1) {
+    const row = ws.getRow(r);
+    const starts = [];
+    for (let c = 1; c <= lastCol; c += 1) if (isHeader(row.getCell(c))) starts.push(c);
+    if (starts.length) headers.push({ row: r, starts });
+  }
+  if (!headers.length) return [];
+
+  /** Header for a group label at (r, c): the row right below it, else the nearest above. */
+  const headerFor = (r, c) => {
+    const below = headers.find((h) => h.row === r + 1 && h.starts.includes(c));
+    if (below) return below;
+    return [...headers].reverse().find((h) => h.row < r && h.starts.includes(c)) ?? null;
+  };
+
+  // 2. Blocks: a "Группа …" label at the first column of a header block.
+  const blocks = [];
+  for (let r = 1; r <= lastRow; r += 1) {
+    const row = ws.getRow(r);
+    for (let c = 1; c <= lastCol; c += 1) {
+      if (!isGroup(row.getCell(c))) continue;
+      const h = headerFor(r, c);
+      if (!h || !h.starts.includes(c)) continue;
+      const i = h.starts.indexOf(c);
+      blocks.push({ labelRow: r, header: h, start: c, end: (h.starts[i + 1] || lastCol + 1) - 1 });
+    }
+  }
 
   const lessons = [];
-  starts.forEach((start, i) => {
-    const end = (starts[i + 1] || ws.columnCount + 1) - 1;
-    const group = normGroup(text(ws.getRow(headerRow - 1).getCell(start)));
-    if (!group) return;
+  for (const { labelRow, header: h, start, end } of blocks) {
+    const group = normGroup(text(ws.getRow(labelRow).getCell(start)));
+    if (!group) continue;
+    const header = ws.getRow(h.row);
 
     const cols = {};
     for (let c = start; c <= end; c += 1) {
-      const h = text(header.getCell(c)).toLowerCase();
-      if (h.startsWith('дни')) cols.day = c;
-      else if (h.startsWith('пара')) cols.pair = c;
-      else if (h.startsWith('время')) cols.time = c;
-      else if (h.startsWith('название')) cols.subject = c;
-      else if (h.startsWith('преподав')) cols.teacher = c;
-      else if (h.startsWith('аудитор')) cols.room = c;
+      const name = text(header.getCell(c)).toLowerCase();
+      if (name.startsWith('дни')) cols.day = c;
+      else if (name.startsWith('пара') || name.startsWith('факультатив')) cols.pair = c;
+      else if (name.startsWith('время')) cols.time = c;
+      else if (name.startsWith('название')) cols.subject = c;
+      else if (name.startsWith('преподав')) cols.teacher = c;
+      else if (name.startsWith('аудитор')) cols.room = c;
+    }
+    if (!cols.day || !cols.pair) continue;
+
+    // The block ends where the next group label starts in its first column.
+    let stop = lastRow;
+    for (let r = labelRow + 1; r <= lastRow; r += 1) {
+      if (isGroup(ws.getRow(r).getCell(start))) { stop = r - 1; break; }
     }
 
     const rows = [];
-    for (let r = headerRow + 1; r <= ws.rowCount; r += 1) {
+    for (let r = labelRow + 1; r <= stop; r += 1) {
       const row = ws.getRow(r);
       const day = dayOfWeek(text(row.getCell(cols.day)));
       if (!day) continue;
@@ -115,7 +148,7 @@ export function parseWorksheet(ws) {
         room: (cols.room && text(row.getCell(cols.room)).slice(0, 50)) || null,
       });
     }
-  });
+  }
   return lessons;
 }
 
@@ -153,11 +186,37 @@ export async function importAll(conn = db, dir = TIMETABLE_DIR) {
   return rows.length;
 }
 
-/** Imports the timetable when the table is empty (server start). */
+/** Imports the timetable when the table is empty. */
 export async function importIfEmpty(conn = db) {
   const row = await conn('timetable_lessons').count({ n: '*' }).first();
   if (Number(row?.n ?? 0) > 0) return 0;
   return importAll(conn);
+}
+
+const FINGERPRINT_COLUMNS = [
+  'group_name', 'day_of_week', 'pair_no', 'start_time', 'end_time', 'subject', 'teacher', 'room',
+  'valid_from', 'valid_to', 'source',
+];
+
+/** Order-independent hash of timetable rows (as parsed or as stored). */
+function fingerprint(rows) {
+  const lines = rows
+    .map((r) => JSON.stringify(FINGERPRINT_COLUMNS.map((k) => (r[k] == null ? null : String(r[k])))))
+    .sort();
+  return crypto.createHash('sha256').update(lines.join('\n')).digest('hex');
+}
+
+/**
+ * Server start: re-imports the timetable when data/timetables differs from the table
+ * (new files, changed periods), so a new schedule reaches existing deployments without
+ * a manual `npm run import:timetable`. Only `timetable_lessons` is touched.
+ * @returns {Promise<number>} lessons imported, 0 when nothing changed
+ */
+export async function importIfChanged(conn = db, dir = TIMETABLE_DIR) {
+  const parsed = await parseAll(dir);
+  const stored = await conn('timetable_lessons').select(FINGERPRINT_COLUMNS);
+  if (stored.length === parsed.length && fingerprint(stored) === fingerprint(parsed)) return 0;
+  return importAll(conn, dir);
 }
 
 /** GET /timetable?group= */

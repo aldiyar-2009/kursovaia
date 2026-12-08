@@ -61,6 +61,54 @@ describe('events from Telegram: parsing', () => {
     assert.equal(e.link, 'https://forms.gle/abc');
   });
 
+  // Real posts of the channel (November 2026), shortened.
+  const VACCINE = 'Құрметті Astana IT University студенттері мен қызметкерлері!  2026 жылғы 2 қарашада сағат 14:00-де '
+    + 'С1.3.264L аудиториясында «Тұмауға қарсы вакцинация: денсаулықты қорғау және аурудың алдын алу» тақырыбында дәріс өтеді.';
+  const FINIQ = '📢 Уважаемые студенты!\n\nВ рамках программы «Адал Азамат» Агентство проводит Республиканский диктант '
+    + 'по финансовой безопасности FinIQ💸💰\n\n⏳ Срок прохождения: до 30 ноября включительно.';
+  const VOICE = '📢 ВНИМАНИЕ, СТУДЕНТЫ AITU!\n\n🎙 Интересуешься искусственным интеллектом и новыми технологиями? Тогда тебе к нам!\n'
+    + 'В рамках Sunday Open приглашаем студентов принять участие в проекте «Оцени голос»!\n\n'
+    + '📅  Дата: 29 ноября (воскресенье)\n🕚  Время: 11:00 (продолжительность 60 мин)\n📍  Место: аудитория C1.1.251';
+  const CHINESE = '🇨🇳 Добрый день! Продолжаем набор на курсы «Китайский язык с нуля» в Astana IT University!\n\n'
+    + '📌 Старт занятий: 30 ноября';
+  const VOLUNTEERS = '🏷 IT FEST | Набор волонтёров\n\nПриглашаем 40 волонтёров для помощи в организации IT FEST!\n\n'
+    + '🗓 Даты: 4–5 декабря\n⏰ Время: 08:00–19:00\n📍 Локации:\n\nКоличество мест ограничено — всего 40 человек.\n\n'
+    + '• 20 волонтёров — Astana IT University\n• 20 волонтёров — МВЦ';
+  const NOV = '2026-11-02T05:16:09+00:00';
+
+  test('a room number such as С1.3.264L is not a date', () => {
+    assert.equal(findDate('Лекция пройдёт в аудитории С1.3.264L'), null);
+    assert.equal(findDate('кабинет C1.2.240'), null);
+    assert.equal(findDate('версия 1.3'), null);
+    // Real numeric dates still work.
+    assert.deepEqual(findDate('Дата: 01.11.2026'), { d: 1, mo: 11, y: 2026 });
+    assert.deepEqual(findDate('(05.12)'), { d: 5, mo: 12, y: null });
+  });
+
+  test('Kazakh «2026 жылғы 2 қарашада сағат 14:00-де» gives 2 November 14:00, not 1 March', () => {
+    assert.deepEqual(findDate(VACCINE), { d: 2, mo: 11, y: 2026 });
+    const e = extractEventInfo(VACCINE, [], NOV);
+    assert.equal(e.starts_at, '2026-11-02T09:00:00.000Z'); // 14:00 in Astana
+    assert.equal(e.has_time, true);
+  });
+
+  test('a greeting or «attention» line is not the title', () => {
+    assert.match(extractEventInfo(FINIQ, [], NOV).title, /^В рамках программы «Адал Азамат»/);
+    assert.match(extractEventInfo(VOICE, [], NOV).title, /^Интересуешься искусственным интеллектом/);
+    assert.match(extractEventInfo(CHINESE, [], NOV).title, /^Продолжаем набор на курсы «Китайский язык с нуля»/);
+    assert.match(extractEventInfo(VACCINE, [], NOV).title, /Тұмауға қарсы вакцинация/);
+    assert.doesNotMatch(extractEventInfo(VACCINE, [], NOV).title, /^Құрметті/);
+    // A post that is nothing but a greeting and a date keeps what it has.
+    assert.equal(extractEventInfo('Уважаемые студенты!\n📅 05.12', [], NOV).title, 'Уважаемые студенты!');
+    // An ordinary heading is left alone.
+    assert.equal(extractEventInfo(VOLUNTEERS, [], NOV).title, 'IT FEST | Набор волонтёров');
+  });
+
+  test('a bare «📍 Локации:» label is not a place', () => {
+    assert.equal(extractEventInfo(VOLUNTEERS, [], NOV).place, null);
+    assert.equal(extractEventInfo(VOICE, [], NOV).place, 'аудитория C1.1.251');
+  });
+
   test('saved t.me/s/DSVR_News page is parsed', () => {
     const { events, before } = parsePage(FIXTURE, 'DSVR_News');
     assert.ok(events.length >= 5, `events: ${events.length}`);

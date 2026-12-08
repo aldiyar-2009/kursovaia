@@ -9,6 +9,10 @@ import 'package:studyplan/features/grades/domain/grade_calculator.dart';
 /// How many days ahead the deadlines section looks (today included).
 const int kHomeDeadlineDays = 7;
 
+/// How many days back an unfinished deadline stays in the section as overdue
+/// (older ones are only in the Tasks tab).
+const int kHomeOverdueDays = 14;
+
 /// Maximum rows in the deadlines section.
 const int kHomeDeadlineLimit = 5;
 
@@ -162,16 +166,18 @@ List<AgendaLesson> lessonsForDay({
 List<AgendaLesson> upcomingToday(DateTime now, List<AgendaLesson> today) =>
     today.where((l) => l.end.isAfter(now)).toList();
 
-/// Not-completed own and group tasks plus not-done LMS deadlines due from
-/// the start of today through the next [kHomeDeadlineDays] days, soonest
-/// first, at most [kHomeDeadlineLimit].
+/// Not-completed own and group tasks plus not-done LMS deadlines due within
+/// the next [kHomeDeadlineDays] days, and the ones overdue for at most
+/// [kHomeOverdueDays] days. Soonest first, so overdue items lead the list;
+/// at most [kHomeDeadlineLimit].
 List<AgendaDeadline> upcomingDeadlines({
   required DateTime now,
   required List<Task> tasks,
   required List<LmsEvent> lmsEvents,
 }) {
-  final from = _dayStart(now);
-  final until = from.add(const Duration(days: kHomeDeadlineDays + 1));
+  final today = _dayStart(now);
+  final from = today.subtract(const Duration(days: kHomeOverdueDays));
+  final until = today.add(const Duration(days: kHomeDeadlineDays + 1));
   bool inWindow(DateTime d) => !d.isBefore(from) && d.isBefore(until);
 
   final items = <AgendaDeadline>[];

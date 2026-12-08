@@ -13,6 +13,22 @@ import 'package:studyplan/core/utils/date_util.dart';
 import 'package:studyplan/core/widgets/ui/content_column.dart';
 import 'package:studyplan/core/widgets/ui/empty_state.dart';
 import 'package:studyplan/core/widgets/ui/list_row.dart';
+import 'package:studyplan/core/widgets/ui/status_label.dart';
+import 'package:studyplan/core/utils/due_format.dart';
+import 'package:studyplan/features/calendar/data/college_calendar.dart';
+import 'package:studyplan/features/calendar/presentation/screens/college_calendar_view.dart'
+    show collegeGapTitle;
+import 'package:studyplan/features/schedule/domain/schedule_rules.dart'
+    show timetableCovers;
+import 'package:studyplan/features/college/data/college_models.dart';
+import 'package:studyplan/features/college/data/college_repository.dart';
+import 'package:studyplan/features/college/domain/college_analytics.dart';
+import 'package:studyplan/features/college/presentation/college_assignments_view.dart'
+    show assignmentSubtitle;
+import 'package:studyplan/features/college/presentation/college_grades_screen.dart'
+    show CollegeMark, collegeTone;
+import 'package:studyplan/features/grades/presentation/grades_presentation.dart'
+    show formatScore;
 import 'package:studyplan/features/announcements/data/announcements_repository.dart';
 import 'package:studyplan/features/announcements/presentation/announcements_screen.dart';
 import 'package:studyplan/features/events/data/events_repository.dart';
@@ -52,6 +68,14 @@ class HomeScreen extends StatefulWidget {
   /// College edition: no LMS step (grades come from SmartNation).
   final bool isCollege;
 
+  /// College account: the Home block reads the cached SmartNation snapshot
+  /// from it (no request of its own).
+  final CollegeRepository? collegeRepository;
+
+  /// College: section of the schedule of the academic year. Outside a study
+  /// period Home says which period it is (practice, session, holidays).
+  final CollegeTrack? collegeTrack;
+
   const HomeScreen({
     super.key,
     required this.db,
@@ -63,6 +87,8 @@ class HomeScreen extends StatefulWidget {
     this.lmsImportAvailable,
     this.apiClient,
     this.isCollege = false,
+    this.collegeRepository,
+    this.collegeTrack,
   });
 
   @override
@@ -80,6 +106,7 @@ class _HomeScreenState extends State<HomeScreen> {
   List<LmsCourse>? _courses;
   List<Announcement> _announcements = const [];
   List<CampusEvent> _campusEvents = const [];
+  SnSnapshot? _college;
 
   bool get _ready =>
       _subjects != null &&
@@ -106,6 +133,14 @@ class _HomeScreenState extends State<HomeScreen> {
     if (mounted) setState(() => _campusEvents = result.events.take(3).toList());
   }
 
+  /// Grades and assignments already cached by the Grades / Tasks tabs.
+  Future<void> _loadCollege() async {
+    final repo = widget.collegeRepository;
+    if (repo == null) return;
+    final snapshot = await repo.cachedSnapshot();
+    if (mounted) setState(() => _college = snapshot);
+  }
+
   void _openEvents() {
     final api = widget.apiClient;
     if (api == null) return;
@@ -115,6 +150,7 @@ class _HomeScreenState extends State<HomeScreen> {
           db: widget.db,
           repository: EventsRepository(api),
           userId: widget.userId,
+          isCollege: widget.isCollege,
         ),
       ),
     );
@@ -136,6 +172,8 @@ class _HomeScreenState extends State<HomeScreen> {
     _subscribe();
     _loadAnnouncements();
     _loadEvents();
+    _loadCollege();
+    CollegeRepository.snapshotChanges.addListener(_loadCollege);
     // Keeps «Сейчас / Далее» and the countdown current.
     _ticker = Timer.periodic(const Duration(minutes: 1), (_) {
       if (mounted) setState(() {});
@@ -196,6 +234,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   void dispose() {
+    CollegeRepository.snapshotChanges.removeListener(_loadCollege);
     _ticker?.cancel();
     _cancel();
     super.dispose();
@@ -238,7 +277,32 @@ class _HomeScreenState extends State<HomeScreen> {
       hasGroup: widget.groupId != null && widget.groupId!.isNotEmpty,
     ).where((s) => s != FirstStep.group || widget.onOpenGroup != null).toList();
 
+    // Reference data bundled with the app: no request.
+    final collegeGap = collegeGapOn(
+      widget.collegeTrack,
+      now,
+      covered: timetableCovers(now, _lessons!),
+    );
+    final locale = Localizations.localeOf(context).toLanguageTag();
+
+    final college = _college;
+    final collegeGrades = college == null
+        ? const <(SnSubject, SnGrade)>[]
+        : latestGrades(college.subjects);
+    final collegeTasks = college == null
+        ? const <SnAssignment>[]
+        : college.currentAssignments
+              .where((a) => !a.isDone)
+              .take(3)
+              .toList();
+    final hasCollegeGrades =
+        college != null &&
+        (college.stats.gpa != null || collegeGrades.isNotEmpty);
+
     final hasSections =
+        collegeGap != null ||
+        hasCollegeGrades ||
+        collegeTasks.isNotEmpty ||
         upcoming.isNotEmpty ||
         deadlines.isNotEmpty ||
         grades.isNotEmpty ||
@@ -267,6 +331,22 @@ class _HomeScreenState extends State<HomeScreen> {
             ],
           ),
         ],
+      ],
+      if (collegeGap != null) ...[
+        const SizedBox(height: 8),
+        ListGroup(
+          key: const ValueKey('home_college_period'),
+          children: [
+            ListRow(
+              title: collegeGapTitle(l10n, locale, collegeGap),
+              subtitle: collegeGap.unpublished
+                  ? '${l10n.college_calHomeHint}. ${l10n.college_calUnpublished}'
+                  : l10n.college_calHomeHint,
+              trailing: const ListRowChevron(),
+              onTap: () => widget.onOpenTab(AppTab.schedule),
+            ),
+          ],
+        ),
       ],
       // News from the admin panel go first: they are rare and time-bound.
       if (_announcements.isNotEmpty) ...[
@@ -303,6 +383,73 @@ class _HomeScreenState extends State<HomeScreen> {
                 deadline: d,
                 now: now,
                 onTap: () => widget.onOpenTab(AppTab.tasks),
+              ),
+          ],
+        ),
+      ],
+      if (collegeTasks.isNotEmpty) ...[
+        HomeSectionHeader(
+          l10n.home_collegeAssignments,
+          trailing: SectionLink(
+            label: l10n.home_allTasks,
+            onTap: () => widget.onOpenTab(AppTab.tasks),
+          ),
+        ),
+        ListGroup(
+          key: const ValueKey('home_college_assignments'),
+          children: [
+            for (final a in collegeTasks)
+              ListRow(
+                title: a.title,
+                subtitle: assignmentSubtitle(
+                  subject: a.subject,
+                  due: a.expiresAt == null
+                      ? null
+                      : formatDue(context, a.expiresAt!, now: now),
+                ),
+                trailing: const ListRowChevron(),
+                onTap: () => widget.onOpenTab(AppTab.tasks),
+              ),
+          ],
+        ),
+      ],
+      if (hasCollegeGrades) ...[
+        HomeSectionHeader(
+          l10n.home_collegeGrades,
+          trailing: SectionLink(
+            label: l10n.home_allGrades,
+            onTap: () => widget.onOpenTab(AppTab.grades),
+          ),
+        ),
+        ListGroup(
+          key: const ValueKey('home_college_grades'),
+          children: [
+            if (college.stats.gpa != null)
+              ListRow(
+                title: l10n.college_average,
+                subtitle: [
+                  l10n.college_gradesCount(college.stats.gradesCount),
+                  l10n.college_absencesCount(college.stats.absences),
+                ].join(' · '),
+                trailing: StatusLabel(
+                  text: formatScore(college.stats.gpa!),
+                  tone: collegeTone(college.stats.gpa!),
+                ),
+                onTap: () => widget.onOpenTab(AppTab.grades),
+              ),
+            for (final (subject, grade) in collegeGrades)
+              ListRow(
+                title: subject.name,
+                subtitle: [
+                  if (grade.day != null)
+                    DateFormat.MMMMd(
+                      Localizations.localeOf(context).toLanguageTag(),
+                    ).format(grade.day!),
+                  if (grade.theme != null && grade.theme!.isNotEmpty)
+                    grade.theme!,
+                ].join(' · '),
+                trailing: CollegeMark(grade: grade),
+                onTap: () => widget.onOpenTab(AppTab.grades),
               ),
           ],
         ),

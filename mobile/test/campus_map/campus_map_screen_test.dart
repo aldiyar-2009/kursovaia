@@ -39,6 +39,7 @@ Future<void> _pump(
   WidgetTester tester, {
   required ThemeData theme,
   TileProvider? tileProvider,
+  void Function(String url)? openUrl,
 }) async {
   tester.view.physicalSize = const Size(390, 844);
   tester.view.devicePixelRatio = 1;
@@ -54,37 +55,53 @@ Future<void> _pump(
       GlobalCupertinoLocalizations.delegate,
     ],
     home: Scaffold(
-      body: CampusMapScreen(tileProvider: tileProvider ?? _SilentTileProvider()),
+      body: CampusMapScreen(
+        tileProvider: tileProvider ?? _SilentTileProvider(),
+        openUrl: openUrl,
+      ),
     ),
   ));
   await tester.pump();
 }
 
 void main() {
-  testWidgets('light theme uses CARTO light_all tiles', (tester) async {
-    await _pump(tester, theme: AppTheme.light());
-    final layer = tester.widget<TileLayer>(find.byType(TileLayer));
-    expect(layer.urlTemplate, contains('basemaps.cartocdn.com'));
-    expect(layer.urlTemplate, contains('light_all'));
-    expect(layer.urlTemplate, isNot(contains('openstreetmap.org')));
-    expect(layer.subdomains, ['a', 'b', 'c', 'd']);
+  testWidgets('uses a basemap that needs no API key, in both themes',
+      (tester) async {
+    for (final theme in [AppTheme.light(), AppTheme.dark()]) {
+      await _pump(tester, theme: theme);
+      final layer = tester.widget<TileLayer>(find.byType(TileLayer));
+      expect(layer.urlTemplate, 'https://tile.openstreetmap.org/{z}/{x}/{y}.png');
+      // CARTO basemaps answer with «API key required» tiles.
+      expect(layer.urlTemplate, isNot(contains('cartocdn')));
+      expect(layer.urlTemplate, isNot(contains('{r}')));
+      // OSM serves tiles up to zoom 19; identifies the app on native.
+      expect(layer.maxNativeZoom, 19);
+    }
   });
 
-  testWidgets('dark theme uses CARTO dark_all tiles', (tester) async {
-    await _pump(tester, theme: AppTheme.dark());
-    final layer = tester.widget<TileLayer>(find.byType(TileLayer));
-    expect(layer.urlTemplate, contains('dark_all'));
-  });
-
-  testWidgets('shows OSM and CARTO attribution and all four markers',
+  testWidgets('shows the OSM attribution and all four markers',
       (tester) async {
     await _pump(tester, theme: AppTheme.light());
-    expect(find.text('© OpenStreetMap contributors © CARTO'), findsOneWidget);
+    expect(find.text('© OpenStreetMap contributors'), findsOneWidget);
     expect(find.byIcon(Icons.school_outlined), findsNWidgets(4));
-    expect(find.text('Карта недоступна без интернета'), findsNothing);
+    expect(find.text('Не удалось загрузить карту'), findsNothing);
   });
 
-  testWidgets('shows offline note when tiles fail, markers still render',
+  testWidgets('room map: a link to the third-party site, opened in the '
+      'browser', (tester) async {
+    final opened = <String>[];
+    await _pump(tester, theme: AppTheme.light(), openUrl: opened.add);
+    expect(find.text('Карта аудиторий (поэтажные планы)'), findsOneWidget);
+    expect(find.text('Сторонний сайт, откроется в браузере'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('map_rooms_link')));
+    await tester.pump();
+    expect(opened, ['https://yuujiso.github.io/aitumap/']);
+    expect(roomMapUrl, 'https://yuujiso.github.io/aitumap/');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('failed tiles: a clear message, the buildings list and a retry',
       (tester) async {
     await _pump(
       tester,
@@ -96,7 +113,15 @@ void main() {
         () => Future<void>.delayed(const Duration(milliseconds: 200)));
     await tester.pump();
     await tester.pump();
-    expect(find.text('Карта недоступна без интернета'), findsOneWidget);
+    expect(find.text('Не удалось загрузить карту'), findsOneWidget);
     expect(find.byIcon(Icons.school_outlined), findsNWidgets(4));
+    // The screen stays useful: buildings are listed and loading can be retried.
+    expect(find.textContaining('Главный корпус (C1)', findRichText: true), findsOneWidget);
+    expect(find.textContaining('Спорткомплекс и фудкорт', findRichText: true), findsOneWidget);
+    expect(find.text('Повторить'), findsOneWidget);
+
+    await tester.tap(find.text('Повторить'));
+    await tester.pump();
+    expect(find.text('Не удалось загрузить карту'), findsNothing);
   });
 }

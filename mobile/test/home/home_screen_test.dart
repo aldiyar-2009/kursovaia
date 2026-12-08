@@ -176,6 +176,44 @@ void main() {
     await _dispose(tester, db);
   });
 
+  testWidgets('an overdue task leads the «Дедлайны» block', (tester) async {
+    final db = await _pump(
+      tester,
+      seed: (db) async {
+        await db.into(db.tasks).insert(TasksCompanion.insert(
+              id: 't1',
+              userId: _user,
+              title: 'Завтрашняя лабораторная',
+              dueDate: Value(_ms(DateTime(2026, 10, 27, 18, 0))),
+              updatedAt: _ms(_now),
+            ));
+        await db.into(db.tasks).insert(TasksCompanion.insert(
+              id: 't2',
+              userId: _user,
+              title: 'Просроченное эссе',
+              dueDate: Value(_ms(DateTime(2026, 10, 25, 23, 59))),
+              updatedAt: _ms(_now),
+            ));
+        // Too old to nag about on Home; still listed in Tasks.
+        await db.into(db.tasks).insert(TasksCompanion.insert(
+              id: 't3',
+              userId: _user,
+              title: 'Древний долг',
+              dueDate: Value(_ms(DateTime(2026, 9, 1))),
+              updatedAt: _ms(_now),
+            ));
+      },
+    );
+
+    expect(find.text('Просроченное эссе'), findsOneWidget);
+    expect(find.text('Древний долг'), findsNothing);
+    expect(
+      tester.getTopLeft(find.text('Просроченное эссе')).dy,
+      lessThan(tester.getTopLeft(find.text('Завтрашняя лабораторная')).dy),
+    );
+    await _dispose(tester, db);
+  });
+
   testWidgets('recent grades show letter and total', (tester) async {
     final db = await _pump(
       tester,

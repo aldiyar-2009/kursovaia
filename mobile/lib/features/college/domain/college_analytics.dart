@@ -11,6 +11,32 @@ const double kCollegeExcellent = 90;
 const double kCollegeAtRisk = 70;
 const double kCollegeFail = 50;
 
+/// Smallest full scale of the «absences per subject» chart, so one absence
+/// does not fill the whole bar.
+const double kAbsenceScaleFloor = 5;
+
+/// Another subject of the journal carries the same name as [subject]
+/// (SmartNation keeps theory and production training as separate journals).
+bool hasNamesake(SnSubject subject, Iterable<SnSubject> all) {
+  final name = subject.name.trim().toLowerCase();
+  return all.where((s) => s.name.trim().toLowerCase() == name).length > 1;
+}
+
+/// The [limit] most recent dated marks (absences included) with their
+/// subjects, newest first.
+List<(SnSubject subject, SnGrade grade)> latestGrades(
+  Iterable<SnSubject> subjects, {
+  int limit = 3,
+}) {
+  final all = <(SnSubject, SnGrade)>[
+    for (final s in subjects)
+      for (final g in s.grades)
+        if (g.date != null && (g.value != null || g.absent)) (s, g),
+  ];
+  all.sort((a, b) => b.$2.date!.compareTo(a.$2.date!));
+  return all.take(limit).toList();
+}
+
 /// Numeric marks of all subjects (absences and «зачёт»-like labels have no
 /// value and are skipped).
 Iterable<SnGrade> numericGrades(Iterable<SnSubject> subjects) =>

@@ -1,4 +1,4 @@
-// Defence presentation (7–10 slides) for the StudyPlan course project.
+// Defence presentation (about 12 slides) for the StudyPlan course project.
 // Run: NODE_PATH=<dir with node_modules/pptxgenjs> node build_slides.cjs <out.pptx>
 const fs = require('fs');
 const path = require('path');
@@ -89,7 +89,7 @@ function card(s, x, y, w, h, head, body) {
     'Проанализировать предметную область и аналоги',
     'Обосновать выбор технологий',
     'Спроектировать структуру, базу данных, API и роли',
-    'Реализовать мобильное приложение: гость, демо, синхронизация, LMS',
+    'Реализовать мобильное приложение: редакции для вуза и колледжа, гость, демо, синхронизация',
     'Реализовать веб-панель администратора',
     'Подготовить прототипы Figma, протестировать, установить на смартфон',
   ];
@@ -118,7 +118,7 @@ function card(s, x, y, w, h, head, body) {
 {
   const s = pres.addSlide({ masterName: 'CONTENT' });
   title(s, 'База данных и REST API');
-  const stats = [['11', 'таблиц PostgreSQL'], ['30', 'маршрутов API'], ['4', 'роли доступа']];
+  const stats = [['14', 'таблиц PostgreSQL'], ['36', 'маршрутов API'], ['4', 'роли доступа']];
   stats.forEach(([n, l], i) => {
     const x = 0.6 + i * 2.15;
     s.addText(n, { x, y: 1.45, w: 2, h: 0.9, fontSize: 44, bold: true, color: COL.accent, fontFace: FONT, margin: 0, isTextBox: true });
@@ -128,6 +128,7 @@ function card(s, x, y, w, h, head, body) {
     'users: роль user | admin, is_blocked, is_demo',
     'announcements: объявления с публикацией',
     'subjects, lessons, tasks, lms_* — синхронизация LWW',
+    'sn_snapshots, timetable_lessons, events — колледж и события',
     'JSON, заголовок Authorization: Bearer <JWT>',
     'Ошибки: { error: { code, message } } — 400, 401, 403 USER_BLOCKED, 404, 409, 429',
   ], 0.6, 3.1, 6.2, 3.6, 15);
@@ -147,7 +148,33 @@ function card(s, x, y, w, h, head, body) {
   });
 }
 
-// 6. Guest and demo mode
+// 6. College edition
+{
+  const s = pres.addSlide({ masterName: 'CONTENT' });
+  title(s, 'Редакция для колледжа');
+  lead(s, 'Тот же дизайн; оценки, пропуски и задания — из SmartNation, расписание группы — из Excel учебной части');
+  const shots = [['14_college_auth.png', 'Вход через SmartNation'], ['15_college_home.png', 'Главная: пара группы, дедлайны'], ['21_college_grades.png', 'Оценки, пропуски, под угрозой'], ['20_college_tasks.png', 'Задания преподавателей']];
+  shots.forEach(([f, c], i) => {
+    const x = 0.6 + i * 3.08;
+    const r = img(s, path.join(SHOT, 'app', f), x, 1.85, 2.9, 4.5, { frame: true });
+    s.addText(c, { x, y: 1.85 + r.ih + 0.1, w: 2.9, h: 0.5, fontSize: 13, color: COL.text2, align: 'center', fontFace: FONT, margin: 0, isTextBox: true });
+  });
+}
+
+// 7. New features of both editions
+{
+  const s = pres.addSlide({ masterName: 'CONTENT' });
+  title(s, 'Выбор редакции и новые функции');
+  lead(s, 'Пароль SmartNation хранится на сервере только в зашифрованном виде (AES-256-GCM)');
+  const shots = [['13_edition_choice.png', 'Где вы учитесь?'], ['18_grade_analytics.png', 'Аналитика оценок (вуз)'], ['17_events.png', 'События из Telegram'], ['19_schedule_exchange.png', 'Обмен расписанием JSON']];
+  shots.forEach(([f, c], i) => {
+    const x = 0.6 + i * 3.08;
+    const r = img(s, path.join(SHOT, 'app', f), x, 1.85, 2.9, 4.5, { frame: true });
+    s.addText(c, { x, y: 1.85 + r.ih + 0.1, w: 2.9, h: 0.5, fontSize: 13, color: COL.text2, align: 'center', fontFace: FONT, margin: 0, isTextBox: true });
+  });
+}
+
+// 8. Guest and demo mode
 {
   const s = pres.addSlide({ masterName: 'CONTENT' });
   title(s, 'Гостевой и демо-режим');
@@ -155,7 +182,7 @@ function card(s, x, y, w, h, head, body) {
   img(s, path.join(SHOT, 'app', '00_auth.png'), 3.45, 1.4, 2.6, 5.4, { frame: true });
   const steps = [
     ['Без регистрации', 'Плашка «Войдите или откройте демо-режим», данные остаются на устройстве'],
-    ['Демо-аккаунт', 'POST /api/auth/demo создаёт аккаунт с оценками, дедлайнами и файлами; изменения сохраняются в БД'],
+    ['Демо-аккаунт', 'POST /api/auth/demo создаёт аккаунт вуза или колледжа с оценками, дедлайнами и файлами; изменения сохраняются в БД'],
     ['Очистить данные', 'Кнопка в профиле удаляет примерные данные на всех устройствах'],
     ['Свой аккаунт', 'После входа гостевые данные переносятся в аккаунт и синхронизируются'],
   ];
@@ -190,7 +217,7 @@ if (fs.existsSync(figma)) {
 {
   const s = pres.addSlide({ masterName: 'CONTENT' });
   title(s, 'Тестирование и установка');
-  const stats = [['74', 'тестов сервера', 'API, роли, блокировка, демо'], ['277', 'тестов клиента', 'экраны, синхронизация, LMS'], ['12', 'ручных сценариев', 'на Android и в браузере']];
+  const stats = [['108', 'тестов сервера', 'API, роли, демо, SmartNation'], ['301', 'тест клиента', 'экраны, поиск, синхронизация'], ['19', 'ручных сценариев', 'на Android и в браузере']];
   stats.forEach(([n, l, d], i) => {
     const x = 0.6 + i * 4.1;
     s.addShape(pres.shapes.ROUNDED_RECTANGLE, { x, y: 1.4, w: 3.8, h: 2.3, fill: { color: COL.muted }, line: { color: COL.border, width: 1 }, rectRadius: 0.08 });
@@ -211,8 +238,8 @@ if (fs.existsSync(figma)) {
   const s = pres.addSlide({ masterName: 'DARK' });
   s.addText('Итоги', { x: 0.8, y: 0.6, w: 11.7, h: 0.9, fontSize: 40, bold: true, color: COL.paper, fontFace: FONT, margin: 0, isTextBox: true });
   const cols = [
-    ['Достигнуто', ['Мобильное приложение, сервер, БД и панель администратора', 'Роли, блокировка, объявления, гость и демо-режим', 'Прототипы Figma, 351 автотест']],
-    ['Практическая значимость', ['Готово к использованию студентами колледжа', 'Работает без сети, импортирует данные из LMS', 'Администратор управляет системой из браузера']],
+    ['Достигнуто', ['Мобильное приложение, сервер, БД и панель администратора', 'Две редакции: университет (LMS) и колледж (SmartNation)', 'Роли, блокировка, объявления, гость и демо-режим', 'Прототипы Figma, 409 автотестов']],
+    ['Практическая значимость', ['Готово к использованию студентами вуза и колледжа', 'Работает без сети, берёт данные из LMS и SmartNation', 'Администратор управляет системой из браузера']],
     ['Развитие', ['Публикация в Google Play и App Store', 'Push-уведомления об объявлениях', 'Журнал действий администратора']],
   ];
   cols.forEach(([h, items], i) => {

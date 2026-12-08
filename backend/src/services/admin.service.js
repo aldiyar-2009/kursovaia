@@ -109,9 +109,12 @@ export async function stats() {
     users: await count(db('users')),
     admins: await count(db('users').where({ role: 'admin' })),
     blocked: await count(db('users').where({ is_blocked: true })),
-    demo: await count(db('users').where({ is_demo: true })),
+    // Demo visitors only: their made-up classmates are `is_demo` users too but own no group.
+    demo: await count(db('users').where({ is_demo: true }).whereIn('id', db('groups').whereNotNull('created_by').select('created_by'))),
     groups: await count(db('groups')),
     tasks: await count(db('tasks').where({ is_deleted: false })),
+    polls: await count(db('polls').where({ is_deleted: false })),
+    projects: await count(db('projects').where({ is_deleted: false })),
     announcements: await count(db('announcements')),
     published: await count(db('announcements').where({ is_published: true })),
   };
