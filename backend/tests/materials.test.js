@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { env } from '../src/config/env.js';
+import { waitForTextQueue } from '../src/services/material-text.js';
 import { createMaterial } from '../src/services/materials.service.js';
 import { app, authed, db, request, resetDb, uuid } from './helpers.js';
 
@@ -37,7 +38,10 @@ describe('University course materials API', () => {
     studentToken = stLogin.body.token;
   });
 
-  after(() => db.destroy());
+  after(async () => {
+    await waitForTextQueue();
+    await db.destroy();
+  });
 
   it('lists seeded university materials', async () => {
     const res = await authed(studentToken).get('/api/materials');

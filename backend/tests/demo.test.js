@@ -1,10 +1,17 @@
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { env } from '../src/config/env.js';
+import { waitForTextQueue } from '../src/services/material-text.js';
 import { app, authed, db, registerUser, request, resetDb } from './helpers.js';
 
 describe('demo accounts', () => {
   before(resetDb);
-  after(() => db.destroy());
+  after(async () => {
+    await waitForTextQueue();
+    await db.destroy();
+  });
 
   test('POST /auth/demo creates a filled demo account with a group', async () => {
     const res = await request(app).post('/api/auth/demo');
@@ -100,6 +107,31 @@ describe('demo accounts', () => {
     const { changes } = (await api.post('/api/sync').send({ last_synced_at: 0, changes: {} })).body;
     assert.deepEqual(changes.projects, []);
     assert.deepEqual(changes.project_cards, []);
+  });
+
+  test('demo material has two versions and its text is searchable', async () => {
+    const { body } = await request(app).post('/api/auth/demo');
+    const api = authed(body.token);
+    const { materials } = (await api.get('/api/materials')).body;
+    const twice = materials.find((m) => m.version_count === 2);
+    assert.ok(twice, 'one demo material has two versions');
+    assert.equal(twice.current_version, 2);
+    const { versions } = (await api.get(`/api/materials/${twice.id}/versions`)).body;
+    assert.equal(versions.length, 2);
+    assert.ok(versions[0].comment, 'the second version has a comment');
+    for (const v of versions) assert.equal((await api.get(`/api/files/${v.file_path}`)).status, 200);
+
+    await waitForTextQueue();
+    const listed = (await api.get('/api/materials')).body.materials;
+    assert.ok(listed.every((m) => m.text_status === 'ready'));
+    const res = await api.get('/api/materials/search?q=left join');
+    assert.equal(res.status, 200);
+    assert.ok(res.body.results.some((r) => r.matched_in === 'content' && r.snippet));
+
+    // Reset removes the files of every version.
+    const files = versions.map((v) => v.file_path);
+    await api.post('/api/auth/demo/reset');
+    assert.ok(files.every((f) => !fs.existsSync(path.join(env.uploadDir, f))));
   });
 
   test('regular accounts cannot be reset', async () => {

@@ -900,5 +900,22 @@
   "college_calHomeHint": "Оқу процесінің графигі бойынша",
   "college_timetableLoadedGap": "{group} тобының кестесі жүктелді: {count} сабақ. {period} (оқу процесінің графигі бойынша)",
   "map_roomsTitle": "Аудиториялар картасы (қабат жоспарлары)",
-  "map_roomsHint": "Бөгде сайт, браузерде ашылады"
+  "map_roomsHint": "Бөгде сайт, браузерде ашылады",
+  "group_materialsSearchHint": "Атауы мен мәтіні бойынша іздеу",
+  "group_materialsSearchOffline": "Байланыс жоқ — тек атаулар бойынша ізделеді",
+  "group_materialsSearchEmpty": "Ештеңе табылмады",
+  "group_materialsSearchFailed": "Іздеу мүмкін болмады",
+  "group_materialsSearchClear": "Іздеуді тазалау",
+  "group_materialsPage": "{n}-бет",
+  "group_materialsSlide": "{n}-слайд",
+  "group_materialsVersionLabel": "{n}-нұсқа",
+  "group_materialsVersions": "Нұсқалар",
+  "group_materialsVersionCurrent": "ағымдағы",
+  "group_materialsVersionsFailed": "Нұсқаларды жүктеу мүмкін болмады",
+  "group_materialsUploadVersion": "Жаңа нұсқаны жүктеп салу",
+  "group_materialsUploadVersionTitle": "Жаңа нұсқа",
+  "group_materialsVersionCommentLabel": "Не өзгерді (міндетті емес)",
+  "group_materialsVersionDone": "Жаңа нұсқа жүктеп салынды",
+  "group_materialsUpdatedBy": "Жаңартқан: {name}, {date}",
+  "group_materialsTextUnavailable": "Бұл файлдың мәтіні бойынша іздеу қолжетімсіз"
 }

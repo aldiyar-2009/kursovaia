@@ -7,6 +7,8 @@ import { badRequest, forbidden } from '../utils/http-error.js';
 import { generateInviteCode, newId, toBool } from '../utils/validators.js';
 import { buildSession } from './auth.service.js';
 import { fillDemoGroup } from './demo-group.js';
+import { kickTextQueue } from './material-text.js';
+import { removeUnreferencedFiles } from './materials.service.js';
 import { buildStats } from './smartnation/sync.js';
 
 /**
@@ -63,8 +65,14 @@ const MATERIALS = [
     subject: 'db',
     title: 'SQL cheat sheet: joins and indexes',
     category: 'lecture',
-    file: 'sql_cheat_sheet.txt',
-    content: 'SQL cheat sheet\n\nINNER JOIN - rows present in both tables.\nLEFT JOIN - all rows of the left table.\nCREATE INDEX idx ON table(column);\nEXPLAIN ANALYZE SELECT ...;\n',
+    file: 'sql_cheat_sheet_v2.txt',
+    content: 'SQL cheat sheet (v2)\n\nINNER JOIN - rows present in both tables.\nLEFT JOIN - all rows of the left table, NULL where the right table has no match.\nRIGHT JOIN - all rows of the right table.\nFULL OUTER JOIN - rows of both tables.\n\nCREATE INDEX idx_tasks_due ON tasks(due_date);\nA composite index (a, b) helps WHERE a = ? AND b = ?, not WHERE b = ? alone.\nEXPLAIN ANALYZE SELECT ...; shows whether the index is used.\n',
+    // Version history: the first upload, replaced by the file above.
+    previous: {
+      file: 'sql_cheat_sheet.txt',
+      content: 'SQL cheat sheet\n\nINNER JOIN - rows present in both tables.\nLEFT JOIN - all rows of the left table.\nCREATE INDEX idx ON table(column);\nEXPLAIN ANALYZE SELECT ...;\n',
+    },
+    comment: 'Added RIGHT / FULL JOIN and composite indexes',
   },
   {
     subject: 'web',
@@ -212,11 +220,33 @@ async function fillDemoData(trx, userId, groupId, userName) {
   })));
 
   const stored = [];
-  const rows = MATERIALS.map((m, i) => {
-    const fileName = `${newId()}.txt`;
-    stored.push({ fileName, content: m.content });
-    return {
-      id: newId(),
+  const rows = [];
+  const versions = [];
+  MATERIALS.forEach((m, i) => {
+    const id = newId();
+    const createdAt = now - (i + 1) * DAY;
+    const files = [...(m.previous ? [m.previous] : []), { file: m.file, content: m.content }];
+    files.forEach((f, idx) => {
+      const fileName = `${newId()}.txt`;
+      stored.push({ fileName, content: f.content });
+      versions.push({
+        id: newId(),
+        material_id: id,
+        version_no: idx + 1,
+        file_name: f.file,
+        file_path: fileName,
+        file_size: Buffer.byteLength(f.content),
+        file_type: 'txt',
+        uploader_id: userId,
+        uploader_name: userName,
+        comment: idx > 0 ? m.comment ?? null : null,
+        text_status: 'pending',
+        created_at: createdAt + idx * (DAY / 2),
+      });
+    });
+    const current = versions[versions.length - 1];
+    rows.push({
+      id,
       group_id: groupId,
       uploader_id: userId,
       uploader_name: userName,
@@ -224,16 +254,18 @@ async function fillDemoData(trx, userId, groupId, userName) {
       subject_title: title(m.subject),
       title: m.title,
       description: null,
-      file_name: m.file,
-      file_path: fileName,
-      file_size: Buffer.byteLength(m.content),
+      file_name: current.file_name,
+      file_path: current.file_path,
+      file_size: current.file_size,
       file_type: 'txt',
       category: m.category,
-      created_at: now - (i + 1) * DAY,
-      updated_at: now - (i + 1) * DAY,
-    };
+      version_count: files.length,
+      created_at: createdAt,
+      updated_at: current.created_at,
+    });
   });
   await trx('course_materials').insert(rows);
+  await trx('material_versions').insert(versions);
   return stored;
 }
 
@@ -479,6 +511,8 @@ export async function createDemoAccount({ edition } = {}) {
     return files;
   });
   await writeFiles(stored);
+  // Text of the demo files for content search, in the background.
+  kickTextQueue();
   return buildSession(await db('users').where({ id: userId }).first());
 }
 
@@ -499,10 +533,15 @@ export async function clearDemoData(user) {
     const ownGroup = await trx('groups').where({ id: user.group_id ?? null, created_by: user.id }).first('id');
     if (ownGroup) await trx('polls').where({ group_id: ownGroup.id }).update({ is_deleted: true });
     await trx('sn_snapshots').where({ user_id: user.id }).del();
-    const materials = await trx('course_materials').where({ uploader_id: user.id }).select('file_path');
+    const materials = await trx('course_materials').where({ uploader_id: user.id }).select('id', 'file_path');
+    const versionFiles = materials.length
+      ? await trx('material_versions').whereIn('material_id', materials.map((m) => m.id)).pluck('file_path')
+      : [];
+    // Versions and their text go with the cards (ON DELETE CASCADE).
     await trx('course_materials').where({ uploader_id: user.id }).del();
-    return materials.map((m) => m.file_path);
+    return [...materials.map((m) => m.file_path), ...versionFiles];
   });
-  await Promise.all(files.map((f) => fs.unlink(path.join(env.uploadDir, path.basename(String(f)))).catch(() => {})));
+  // Only files no other material or version still points at.
+  await removeUnreferencedFiles(files);
   return { success: true, server_time: now };
 }

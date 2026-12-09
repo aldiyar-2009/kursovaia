@@ -29,6 +29,21 @@ export const create = asyncHandler(async (req, res) => {
   res.status(201).json({ material });
 });
 
+export const search = asyncHandler(async (req, res) => {
+  const results = await materialsService.searchMaterials(req.user, req.query.q);
+  res.json({ results });
+});
+
+export const versions = asyncHandler(async (req, res) => {
+  const list = await materialsService.listVersions(req.user, req.params.id);
+  res.json({ versions: list });
+});
+
+export const addVersion = asyncHandler(async (req, res) => {
+  const material = await materialsService.addMaterialVersion(req.user, req.params.id, req.file, req.body ?? {});
+  res.status(201).json({ material });
+});
+
 export const remove = asyncHandler(async (req, res) => {
   const result = await materialsService.deleteMaterial(req.user, req.params.id);
   res.json(result);

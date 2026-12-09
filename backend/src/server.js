@@ -5,6 +5,7 @@ import { createApp } from './app.js';
 import { closeDb, db } from './config/db.js';
 import { env } from './config/env.js';
 import { refreshEvents } from './services/events.service.js';
+import { kickTextQueue, recoverTextQueue } from './services/material-text.js';
 import { importIfChanged } from './services/timetable.service.js';
 
 const EVENTS_REFRESH_MS = 30 * 60_000;
@@ -21,6 +22,16 @@ async function main() {
   } catch (err) {
     console.error('[timetable] import failed:', err.message);
   }
+
+  // Group materials: versions a stopped server left `processing` are retried once,
+  // then text of `pending` versions (new uploads, migrated rows) is extracted.
+  // The queue assumes a single server process.
+  try {
+    await recoverTextQueue();
+  } catch (err) {
+    console.error('[material-text] recovery failed:', err.message);
+  }
+  kickTextQueue();
 
   const app = createApp();
   const server = http.createServer(app);

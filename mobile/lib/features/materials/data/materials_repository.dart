@@ -130,6 +130,73 @@ class MaterialsRepository {
     }
   }
 
+  /// Shortest / longest search query the server accepts (after trimming).
+  static const searchMinLength = 2;
+  static const searchMaxLength = 100;
+
+  /// Content search over the group's materials (online only).
+  Future<List<MaterialSearchHit>> search(String query) async {
+    try {
+      final res = await apiClient.dio.get<dynamic>(
+        '/materials/search',
+        queryParameters: {'q': query.trim()},
+      );
+      final data = res.data as Map<String, dynamic>;
+      return ((data['results'] as List?) ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(MaterialSearchHit.fromJson)
+          .toList();
+    } on DioException catch (e) {
+      throw MaterialsException.fromDio(e);
+    }
+  }
+
+  /// Version history of a material, newest first.
+  Future<List<MaterialVersion>> versions(String materialId) async {
+    try {
+      final res = await apiClient.dio.get<dynamic>(
+        '/materials/${Uri.encodeComponent(materialId)}/versions',
+      );
+      final data = res.data as Map<String, dynamic>;
+      return ((data['versions'] as List?) ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(MaterialVersion.fromJson)
+          .toList();
+    } on DioException catch (e) {
+      throw MaterialsException.fromDio(e);
+    }
+  }
+
+  /// Max length of a version comment on the server.
+  static const versionCommentMaxLength = 300;
+
+  /// Uploads a new file of [materialId]; returns the updated material.
+  Future<GroupMaterial> uploadVersion({
+    required String materialId,
+    required Uint8List bytes,
+    required String fileName,
+    String? comment,
+  }) async {
+    final note = comment?.trim() ?? '';
+    final form = FormData.fromMap({
+      if (note.isNotEmpty) 'comment': note,
+      'file': MultipartFile.fromBytes(bytes, filename: fileName),
+    });
+    try {
+      final res = await apiClient.dio.post<dynamic>(
+        '/materials/${Uri.encodeComponent(materialId)}/versions',
+        data: form,
+        options: Options(contentType: 'multipart/form-data'),
+      );
+      final data = res.data as Map<String, dynamic>;
+      return GroupMaterial.fromJson(
+        (data['material'] as Map).cast<String, dynamic>(),
+      );
+    } on DioException catch (e) {
+      throw MaterialsException.fromDio(e);
+    }
+  }
+
   Future<void> delete(String id) async {
     try {
       await apiClient.dio.delete<dynamic>('/materials/$id');
@@ -140,10 +207,14 @@ class MaterialsRepository {
 
   /// File contents from `/files/<name>` (requires the JWT and group
   /// membership).
-  Future<Uint8List> download(GroupMaterial material) async {
+  Future<Uint8List> download(GroupMaterial material) =>
+      downloadFile(material.filePath);
+
+  /// Contents of a stored file: the current one or an older version's.
+  Future<Uint8List> downloadFile(String filePath) async {
     try {
       final res = await apiClient.dio.get<List<int>>(
-        '/files/${Uri.encodeComponent(material.filePath)}',
+        '/files/${Uri.encodeComponent(filePath)}',
         options: Options(responseType: ResponseType.bytes),
       );
       return Uint8List.fromList(res.data ?? const []);

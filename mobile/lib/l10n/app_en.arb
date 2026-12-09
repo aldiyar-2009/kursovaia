@@ -900,5 +900,22 @@
   "college_calHomeHint": "According to the academic schedule",
   "college_timetableLoadedGap": "Timetable of {group} loaded: {count} classes. {period} (academic schedule)",
   "map_roomsTitle": "Room map (floor plans)",
-  "map_roomsHint": "Third-party website, opens in the browser"
+  "map_roomsHint": "Third-party website, opens in the browser",
+  "group_materialsSearchHint": "Search titles and text",
+  "group_materialsSearchOffline": "Offline: searching titles only",
+  "group_materialsSearchEmpty": "Nothing found",
+  "group_materialsSearchFailed": "Search failed",
+  "group_materialsSearchClear": "Clear search",
+  "group_materialsPage": "p. {n}",
+  "group_materialsSlide": "slide {n}",
+  "group_materialsVersionLabel": "version {n}",
+  "group_materialsVersions": "Versions",
+  "group_materialsVersionCurrent": "current",
+  "group_materialsVersionsFailed": "Could not load versions",
+  "group_materialsUploadVersion": "Upload new version",
+  "group_materialsUploadVersionTitle": "New version",
+  "group_materialsVersionCommentLabel": "What changed (optional)",
+  "group_materialsVersionDone": "New version uploaded",
+  "group_materialsUpdatedBy": "Updated by {name}, {date}",
+  "group_materialsTextUnavailable": "Text search is not available for this file"
 }

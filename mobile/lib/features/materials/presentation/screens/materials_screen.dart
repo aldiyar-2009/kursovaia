@@ -1,10 +1,12 @@
+import 'dart:async';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 import 'package:studyplan/core/database/app_database.dart';
 import 'package:studyplan/core/network/api_client.dart';
 import 'package:studyplan/core/theme/theme_ext.dart';
+import 'package:studyplan/core/widgets/ui/app_text_field.dart';
 import 'package:studyplan/core/widgets/ui/content_column.dart';
 import 'package:studyplan/core/widgets/ui/empty_state.dart';
 import 'package:studyplan/core/widgets/ui/filter_chips.dart';
@@ -15,8 +17,13 @@ import 'package:studyplan/features/group/data/group_repository.dart';
 import 'package:studyplan/features/group/presentation/widgets/group_forms.dart';
 import 'package:studyplan/features/materials/data/group_material.dart';
 import 'package:studyplan/features/materials/data/materials_repository.dart';
+import 'package:studyplan/features/materials/presentation/widgets/material_sheet.dart';
 import 'package:studyplan/features/materials/presentation/widgets/upload_material_sheet.dart';
+import 'package:studyplan/features/materials/presentation/widgets/upload_version_sheet.dart';
 import 'package:studyplan/l10n/generated/app_localizations.dart';
+
+export 'package:studyplan/features/materials/presentation/widgets/material_sheet.dart'
+    show formatFileSize;
 import 'package:url_launcher/url_launcher.dart';
 
 /// Opens [url] outside the app; returns false when it could not.
@@ -47,6 +54,9 @@ class MaterialsScreen extends StatefulWidget {
   /// False in the college edition: only group materials, no LMS tab.
   final bool showLms;
 
+  /// File picker for a new version; the system picker by default.
+  final PickFileFn? pickFile;
+
   const MaterialsScreen({
     super.key,
     required this.db,
@@ -57,6 +67,7 @@ class MaterialsScreen extends StatefulWidget {
     this.initialTab = 0,
     this.openUrl,
     this.showLms = true,
+    this.pickFile,
   });
 
   @override
@@ -119,6 +130,7 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
                   userId: widget.userId,
                   groupId: _groupId,
                   onGroupChanged: _onGroupChanged,
+                  pickFile: widget.pickFile ?? defaultPickFile,
                 ),
                 _LmsMaterialsTab(
                   db: widget.db,
@@ -134,14 +146,9 @@ class _MaterialsScreenState extends State<MaterialsScreen> {
   }
 }
 
-String formatFileSize(AppLocalizations l10n, String locale, int bytes) {
-  final format = NumberFormat('0.#', locale);
-  if (bytes < 1024) return l10n.group_materialsSizeB('$bytes');
-  if (bytes < 1024 * 1024) {
-    return l10n.group_materialsSizeKb(format.format(bytes / 1024));
-  }
-  return l10n.group_materialsSizeMb(format.format(bytes / (1024 * 1024)));
-}
+/// Lower case, `ё` → `е`, whitespace collapsed (same rule as the server).
+String _normalize(String s) =>
+    s.toLowerCase().replaceAll('ё', 'е').replaceAll(RegExp(r'\s+'), ' ').trim();
 
 // ---------------------------------------------------------------- group tab
 
@@ -151,6 +158,7 @@ class _GroupMaterialsTab extends StatefulWidget {
   final String userId;
   final String? groupId;
   final ValueChanged<Map<String, dynamic>?> onGroupChanged;
+  final PickFileFn pickFile;
 
   const _GroupMaterialsTab({
     super.key,
@@ -159,6 +167,7 @@ class _GroupMaterialsTab extends StatefulWidget {
     required this.userId,
     required this.groupId,
     required this.onGroupChanged,
+    required this.pickFile,
   });
 
   @override
@@ -166,12 +175,24 @@ class _GroupMaterialsTab extends StatefulWidget {
 }
 
 class _GroupMaterialsTabState extends State<_GroupMaterialsTab> {
+  /// Pause after the last keystroke before asking the server.
+  static const _searchDelay = Duration(milliseconds: 400);
+
   late final MaterialsRepository _repo = MaterialsRepository(widget.apiClient);
   late final GroupRepository _groups = GroupRepository(widget.apiClient);
+  final _searchController = TextEditingController();
   List<GroupMaterial>? _items;
   MaterialsFailure? _error;
   String? _subject;
   final Set<String> _busyIds = {};
+
+  Timer? _searchTimer;
+
+  /// Query the results below belong to (trimmed); null — no search.
+  String? _query;
+  List<MaterialSearchHit>? _hits;
+  bool _searchOffline = false;
+  bool _searchFailed = false;
 
   @override
   void initState() {
@@ -185,8 +206,16 @@ class _GroupMaterialsTabState extends State<_GroupMaterialsTab> {
     if (oldWidget.groupId != widget.groupId) {
       _items = null;
       _subject = null;
+      _clearSearch();
       _load(useCache: true);
     }
+  }
+
+  @override
+  void dispose() {
+    _searchTimer?.cancel();
+    _searchController.dispose();
+    super.dispose();
   }
 
   Future<void> _load({bool useCache = false}) async {
@@ -217,6 +246,77 @@ class _GroupMaterialsTabState extends State<_GroupMaterialsTab> {
     }
   }
 
+  // ------------------------------------------------------------ search
+
+  void _clearSearch() {
+    _searchTimer?.cancel();
+    _searchController.clear();
+    _query = null;
+    _hits = null;
+    _searchOffline = false;
+    _searchFailed = false;
+  }
+
+  void _onSearchChanged(String text) {
+    _searchTimer?.cancel();
+    final q = text.trim();
+    if (q.length < MaterialsRepository.searchMinLength) {
+      if (_query != null) setState(_clearSearchResults);
+      return;
+    }
+    _searchTimer = Timer(_searchDelay, () => _search(q));
+  }
+
+  void _clearSearchResults() {
+    _query = null;
+    _hits = null;
+    _searchOffline = false;
+    _searchFailed = false;
+  }
+
+  Future<void> _search(String q) async {
+    final query = q.length > MaterialsRepository.searchMaxLength
+        ? q.substring(0, MaterialsRepository.searchMaxLength)
+        : q;
+    setState(() {
+      _query = query;
+      _searchFailed = false;
+    });
+    try {
+      final hits = await _repo.search(query);
+      if (!mounted || _query != query) return;
+      setState(() {
+        _hits = hits;
+        _searchOffline = false;
+      });
+    } on MaterialsException catch (e) {
+      if (!mounted || _query != query) return;
+      setState(() {
+        if (e.failure == MaterialsFailure.offline) {
+          // Without a connection only titles of the saved list are searched.
+          _searchOffline = true;
+          _hits = _searchTitles(query);
+        } else {
+          _searchFailed = true;
+          _hits = const [];
+        }
+      });
+    }
+  }
+
+  List<MaterialSearchHit> _searchTitles(String query) {
+    final words = _normalize(query).split(' ').where((w) => w.isNotEmpty);
+    return [
+      for (final m in _items ?? const <GroupMaterial>[])
+        if (words.every(
+          (w) => _normalize('${m.title} ${m.subjectTitle ?? ''}').contains(w),
+        ))
+          MaterialSearchHit(material: m),
+    ];
+  }
+
+  // ------------------------------------------------------------ actions
+
   void _snack(String text) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
@@ -246,30 +346,37 @@ class _GroupMaterialsTabState extends State<_GroupMaterialsTab> {
     }
   }
 
-  Future<void> _download(GroupMaterial m) async {
+  Future<void> _open(GroupMaterial m) async {
     final l10n = context.l10n;
+    final result = await showMaterialSheet(
+      context,
+      repository: _repo,
+      material: m,
+      userId: widget.userId,
+      pickFile: widget.pickFile,
+    );
+    if (!mounted) return;
+    if (result == MaterialSheetResult.deleted) {
+      setState(() {
+        _items = _items?.where((x) => x.id != m.id).toList();
+        _hits = _hits?.where((h) => h.material.id != m.id).toList();
+      });
+      _snack(l10n.group_materialsDeleteDone);
+    }
+    // A new version may have been uploaded even when the sheet was swiped away.
+    _load();
+  }
+
+  Future<void> _download(GroupMaterial m) async {
     if (_busyIds.contains(m.id)) return;
     setState(() => _busyIds.add(m.id));
-    try {
-      final bytes = await _repo.download(m);
-      final saved = await FilePicker.saveFile(
-        fileName: m.fileName.isEmpty ? m.title : m.fileName,
-        bytes: bytes,
-      );
-      // In a browser the file goes to «Downloads» and no path comes back:
-      // still say that something happened.
-      if (mounted && (saved != null || kIsWeb)) {
-        _snack(
-          kIsWeb
-              ? l10n.group_materialsDownloadStarted
-              : l10n.group_materialsDownloadDone,
-        );
-      }
-    } catch (_) {
-      if (mounted) _snack(l10n.group_materialsDownloadFailed);
-    } finally {
-      if (mounted) setState(() => _busyIds.remove(m.id));
-    }
+    await saveMaterialFile(
+      context,
+      _repo,
+      filePath: m.filePath,
+      fileName: m.fileName.isEmpty ? m.title : m.fileName,
+    );
+    if (mounted) setState(() => _busyIds.remove(m.id));
   }
 
   Future<void> _delete(GroupMaterial m) async {
@@ -315,6 +422,131 @@ class _GroupMaterialsTabState extends State<_GroupMaterialsTab> {
         ? await showCreateGroupSheet(context, _groups)
         : await showJoinGroupSheet(context, _groups, initialCode: pending);
     if (result?.group != null) widget.onGroupChanged(result!.group);
+  }
+
+  // ------------------------------------------------------------ build
+
+  String _rowSubtitle(AppLocalizations l10n, String locale, GroupMaterial m) =>
+      [
+        ?m.subjectTitle,
+        if (m.uploaderName.isNotEmpty) m.uploaderName,
+        if (m.versionCount > 1)
+          l10n.group_materialsVersionLabel('${m.versionCount}'),
+        formatFileSize(l10n, locale, m.fileSize),
+      ].join(' · ');
+
+  Widget _materialRow(AppLocalizations l10n, String locale, GroupMaterial m) {
+    return ListRow(
+      key: ValueKey('material_${m.id}'),
+      title: m.title.isEmpty ? m.fileName : m.title,
+      subtitle: _rowSubtitle(l10n, locale, m),
+      leading: const Icon(Icons.description_outlined),
+      onTap: () => _open(m),
+      trailing: _busyIds.contains(m.id)
+          ? const SizedBox.square(
+              dimension: 18,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : _MaterialMenu(
+              canDelete: m.uploaderId == widget.userId,
+              onDownload: () => _download(m),
+              onDelete: () => _delete(m),
+            ),
+    );
+  }
+
+  Widget _hitRow(AppLocalizations l10n, String locale, MaterialSearchHit hit) {
+    final m = hit.material;
+    final place = locationLabel(l10n, hit.locationKind, hit.location);
+    final subtitle = _searchOffline || hit.snippet == null
+        ? _rowSubtitle(l10n, locale, m)
+        : [?place, hit.snippet!].join(' · ');
+    return ListRow(
+      key: ValueKey('hit_${m.id}'),
+      title: m.title.isEmpty ? m.fileName : m.title,
+      subtitle: subtitle,
+      leading: Icon(
+        hit.matchedIn == 'content'
+            ? Icons.find_in_page_outlined
+            : Icons.description_outlined,
+      ),
+      onTap: () => _open(m),
+    );
+  }
+
+  Widget _searchField(AppLocalizations l10n) {
+    return AppTextField(
+      key: const ValueKey('materials_search'),
+      controller: _searchController,
+      hint: l10n.group_materialsSearchHint,
+      textInputAction: TextInputAction.search,
+      onChanged: _onSearchChanged,
+      onSubmitted: (text) {
+        final q = text.trim();
+        if (q.length < MaterialsRepository.searchMinLength) return;
+        _searchTimer?.cancel();
+        _search(q);
+      },
+      suffix: ListenableBuilder(
+        listenable: _searchController,
+        builder: (context, _) => _searchController.text.isEmpty
+            ? const Icon(Icons.search)
+            : IconButton(
+                tooltip: l10n.group_materialsSearchClear,
+                icon: const Icon(Icons.close),
+                onPressed: () => setState(_clearSearch),
+              ),
+      ),
+    );
+  }
+
+  List<Widget> _searchResults(
+    AppLocalizations l10n,
+    String locale,
+    Widget Function(Widget) padded,
+  ) {
+    final hits = _hits;
+    final quiet = context.text.bodySmall!.copyWith(
+      color: context.palette.textSecondary,
+    );
+    return [
+      if (_searchOffline)
+        padded(
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(l10n.group_materialsSearchOffline, style: quiet),
+          ),
+        ),
+      if (hits == null)
+        const Padding(
+          padding: EdgeInsets.all(24),
+          child: Center(
+            child: SizedBox.square(
+              dimension: 18,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+          ),
+        )
+      else if (hits.isEmpty)
+        padded(
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 24),
+            child: Text(
+              _searchFailed
+                  ? l10n.group_materialsSearchFailed
+                  : l10n.group_materialsSearchEmpty,
+              textAlign: TextAlign.center,
+              style: quiet,
+            ),
+          ),
+        )
+      else
+        padded(
+          ListGroup(
+            children: [for (final h in hits) _hitRow(l10n, locale, h)],
+          ),
+        ),
+    ];
   }
 
   @override
@@ -371,6 +603,7 @@ class _GroupMaterialsTabState extends State<_GroupMaterialsTab> {
         ? items
         : items.where((m) => m.subjectTitle == _subject).toList();
     final locale = Localizations.localeOf(context).toString();
+    final searching = _query != null;
 
     return RefreshIndicator(
       onRefresh: _load,
@@ -394,51 +627,35 @@ class _GroupMaterialsTabState extends State<_GroupMaterialsTab> {
                 ),
                 const SizedBox(height: 8),
               ],
-              if (subjects.isNotEmpty) ...[
-                // Full width so the chips scroll edge to edge; the first chip
-                // still starts at the content column's edge.
-                FilterChipsRow<String?>(
-                  key: const ValueKey('materials_subjects'),
-                  horizontalPadding: inset,
-                  items: [
-                    (null, l10n.group_materialsFilterAll),
-                    for (final s in subjects) (s, s),
-                  ],
-                  value: _subject,
-                  onChanged: (s) => setState(() => _subject = s),
-                ),
-                const SizedBox(height: 12),
-              ],
-              if (visible.isNotEmpty)
-                padded(
-                  ListGroup(
-                    children: [
-                      for (final m in visible)
-                        ListRow(
-                          title: m.title.isEmpty ? m.fileName : m.title,
-                          subtitle: [
-                            ?m.subjectTitle,
-                            if (m.uploaderName.isNotEmpty) m.uploaderName,
-                            formatFileSize(l10n, locale, m.fileSize),
-                          ].join(' · '),
-                          leading: const Icon(Icons.download_outlined),
-                          onTap: () => _download(m),
-                          trailing: _busyIds.contains(m.id)
-                              ? const SizedBox.square(
-                                  dimension: 18,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
-                                )
-                              : _MaterialMenu(
-                                  canDelete: m.uploaderId == widget.userId,
-                                  onDownload: () => _download(m),
-                                  onDelete: () => _delete(m),
-                                ),
-                        ),
+              padded(_searchField(l10n)),
+              const SizedBox(height: 12),
+              if (searching)
+                ..._searchResults(l10n, locale, padded)
+              else ...[
+                if (subjects.isNotEmpty) ...[
+                  // Full width so the chips scroll edge to edge; the first chip
+                  // still starts at the content column's edge.
+                  FilterChipsRow<String?>(
+                    key: const ValueKey('materials_subjects'),
+                    horizontalPadding: inset,
+                    items: [
+                      (null, l10n.group_materialsFilterAll),
+                      for (final s in subjects) (s, s),
                     ],
+                    value: _subject,
+                    onChanged: (s) => setState(() => _subject = s),
                   ),
-                ),
+                  const SizedBox(height: 12),
+                ],
+                if (visible.isNotEmpty)
+                  padded(
+                    ListGroup(
+                      children: [
+                        for (final m in visible) _materialRow(l10n, locale, m),
+                      ],
+                    ),
+                  ),
+              ],
             ],
           );
         },

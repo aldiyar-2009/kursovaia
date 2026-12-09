@@ -1604,5 +1604,53 @@
     }
   },
   "map_roomsTitle": "Карта аудиторий (поэтажные планы)",
-  "map_roomsHint": "Сторонний сайт, откроется в браузере"
+  "map_roomsHint": "Сторонний сайт, откроется в браузере",
+  "group_materialsSearchHint": "Поиск по названию и тексту",
+  "group_materialsSearchOffline": "Без сети ищем только по названиям",
+  "group_materialsSearchEmpty": "Ничего не найдено",
+  "group_materialsSearchFailed": "Не удалось выполнить поиск",
+  "group_materialsSearchClear": "Очистить поиск",
+  "group_materialsPage": "стр. {n}",
+  "@group_materialsPage": {
+    "placeholders": {
+      "n": {
+        "type": "String"
+      }
+    }
+  },
+  "group_materialsSlide": "слайд {n}",
+  "@group_materialsSlide": {
+    "placeholders": {
+      "n": {
+        "type": "String"
+      }
+    }
+  },
+  "group_materialsVersionLabel": "версия {n}",
+  "@group_materialsVersionLabel": {
+    "placeholders": {
+      "n": {
+        "type": "String"
+      }
+    }
+  },
+  "group_materialsVersions": "Версии",
+  "group_materialsVersionCurrent": "текущая",
+  "group_materialsVersionsFailed": "Не удалось загрузить версии",
+  "group_materialsUploadVersion": "Загрузить новую версию",
+  "group_materialsUploadVersionTitle": "Новая версия",
+  "group_materialsVersionCommentLabel": "Что изменилось (необязательно)",
+  "group_materialsVersionDone": "Новая версия загружена",
+  "group_materialsUpdatedBy": "Обновлено: {name}, {date}",
+  "@group_materialsUpdatedBy": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "group_materialsTextUnavailable": "Поиск по тексту для этого файла недоступен"
 }

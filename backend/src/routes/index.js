@@ -37,7 +37,16 @@ router.get('/events', college.events);
 router.get('/groups/me', requireAuth, auth.myGroup);
 router.patch('/groups/me', requireAuth, auth.updateGroup);
 router.post('/groups', requireAuth, auth.createGroup);
-router.post('/groups/join', requireAuth, auth.joinGroup);
+// An invite code must not be guessable by trying many codes: failed attempts are
+// limited per user and, with a higher limit, per IP (many accounts from one place).
+// Successful joins do not count, so switching groups often is never blocked.
+router.post(
+  '/groups/join',
+  requireAuth,
+  rateLimit({ windowMs: 15 * 60_000, max: 60, failuresOnly: true }),
+  rateLimit({ windowMs: 15 * 60_000, max: 10, failuresOnly: true, key: (req) => `user:${req.user.id}` }),
+  auth.joinGroup,
+);
 router.post('/groups/leave', requireAuth, auth.leaveGroup);
 
 // Offline-first batch sync
@@ -46,6 +55,14 @@ router.post('/sync', requireAuth, sync);
 // Group materials & files
 router.get('/materials', requireAuth, materials.list);
 router.post('/materials/upload', requireAuth, materials.upload.single('file'), materials.create);
+router.get(
+  '/materials/search',
+  requireAuth,
+  rateLimit({ windowMs: 60_000, max: 60, key: (req) => `search:${req.user.id}` }),
+  materials.search,
+);
+router.get('/materials/:id/versions', requireAuth, materials.versions);
+router.post('/materials/:id/versions', requireAuth, materials.upload.single('file'), materials.addVersion);
 router.delete('/materials/:id', requireAuth, materials.remove);
 router.get('/files/:name', requireAuth, materials.downloadFile);
 
